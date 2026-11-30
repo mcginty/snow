@@ -336,7 +336,8 @@ fn test_XXpsk3_sanity_session() -> TestResult {
 fn test_sanity_blake3_session() -> TestResult {
     let params: NoiseParams = "Noise_XX_25519_ChaChaPoly_BLAKE3".parse()?;
     assert_eq!(params.hash, HashChoice::Blake3);
-    let mut h_i = Builder::new(params.clone()).local_private_key(&get_inc_key(0))?.build_initiator()?;
+    let mut h_i =
+        Builder::new(params.clone()).local_private_key(&get_inc_key(0))?.build_initiator()?;
     let mut h_r = Builder::new(params).local_private_key(&get_inc_key(1))?.build_responder()?;
 
     let mut buffer_msg = [0_u8; 200];
@@ -740,6 +741,110 @@ fn test_checkpointing() -> TestResult {
         .read_message(&buffer_msg[..len], &mut buffer_ok)
         .expect("read_message() should have succeeded");
     Ok(())
+}
+
+/// Builds an initiator/responder pair (both with static keys) and runs the
+/// handshake up to, but not including, message index `stop_before`.
+fn handshake_pair_until(
+    params: &str,
+    stop_before: usize,
+) -> Result<(snow::HandshakeState, snow::HandshakeState), Box<dyn core::error::Error>> {
+    let params: NoiseParams = params.parse()?;
+    let mut h_i =
+        Builder::new(params.clone()).local_private_key(&get_inc_key(0))?.build_initiator()?;
+    let mut h_r = Builder::new(params).local_private_key(&get_inc_key(1))?.build_responder()?;
+
+    let (mut msg, mut payload) = ([0_u8; 1024], [0_u8; 1024]);
+    for i in 0..stop_before {
+        let (w, r) = if i % 2 == 0 { (&mut h_i, &mut h_r) } else { (&mut h_r, &mut h_i) };
+        let len = w.write_message(&[], &mut msg)?;
+        r.read_message(&msg[..len], &mut payload)?;
+    }
+    Ok((h_i, h_r))
+}
+
+/// Finishes the handshake into transport mode and checks traffic flows both ways.
+fn assert_transport_works(h_i: snow::HandshakeState, h_r: snow::HandshakeState) -> TestResult {
+    let mut t_i = h_i.into_transport_mode()?;
+    let mut t_r = h_r.into_transport_mode()?;
+    let (mut msg, mut payload) = ([0_u8; 1024], [0_u8; 1024]);
+
+    let len = t_i.write_message(b"ping", &mut msg)?;
+    let len = t_r.read_message(&msg[..len], &mut payload)?;
+    assert_eq!(&payload[..len], b"ping");
+
+    let len = t_r.write_message(b"pong", &mut msg)?;
+    let len = t_i.read_message(&msg[..len], &mut payload)?;
+    assert_eq!(&payload[..len], b"pong");
+    Ok(())
+}
+
+/// In XX's final message (`s, se`), the `se` DH replaces the cipher key before
+/// the payload is authenticated, so a tampered payload used to leave the new
+/// key in place and permanently desync the responder.
+#[test]
+fn test_checkpointing_restores_cipher_key_after_failed_read() -> TestResult {
+    let (mut h_i, mut h_r) = handshake_pair_until("Noise_XX_25519_ChaChaPoly_SHA256", 2)?;
+    let (mut msg, mut payload) = ([0_u8; 1024], [0_u8; 1024]);
+
+    let len = h_i.write_message(b"payload", &mut msg)?;
+    let mut tampered = msg[..len].to_vec();
+    *tampered.last_mut().unwrap() ^= 0x01;
+
+    assert!(matches!(h_r.read_message(&tampered, &mut payload), Err(Error::Decrypt)));
+
+    let len = h_r
+        .read_message(&msg[..len], &mut payload)
+        .expect("genuine message should be accepted after a tampered one was rejected");
+    assert_eq!(&payload[..len], b"payload");
+    assert!(h_r.is_handshake_finished());
+
+    assert_transport_works(h_i, h_r)
+}
+
+/// X1N's third message is `s` with no DH after it, so decrypting `s` succeeds
+/// (n -> n+1) and then the tampered payload fails under the same key.
+#[test]
+fn test_checkpointing_restores_cipher_nonce_after_failed_read() -> TestResult {
+    let (mut h_i, mut h_r) = handshake_pair_until("Noise_X1N_25519_ChaChaPoly_SHA256", 2)?;
+    let (mut msg, mut payload) = ([0_u8; 1024], [0_u8; 1024]);
+
+    let len = h_i.write_message(b"payload", &mut msg)?;
+    let mut tampered = msg[..len].to_vec();
+    *tampered.last_mut().unwrap() ^= 0x01;
+
+    assert!(matches!(h_r.read_message(&tampered, &mut payload), Err(Error::Decrypt)));
+
+    let len = h_r
+        .read_message(&msg[..len], &mut payload)
+        .expect("genuine message should be accepted after a tampered one was rejected");
+    assert_eq!(&payload[..len], b"payload");
+
+    // <- se
+    let len = h_r.write_message(&[], &mut msg)?;
+    h_i.read_message(&msg[..len], &mut payload)?;
+
+    assert_transport_works(h_i, h_r)
+}
+
+/// A failed `write_message()` must leave the handshake able to write the
+/// message again. The buffer here fits XX's encrypted `s` (32 + 16 bytes) but not
+/// the payload, so the failure happens after `s` was encrypted and `se` rekeyed.
+#[test]
+fn test_checkpointing_restores_cipher_state_after_failed_write() -> TestResult {
+    let (mut h_i, mut h_r) = handshake_pair_until("Noise_XX_25519_ChaChaPoly_SHA256", 2)?;
+    let (mut msg, mut payload) = ([0_u8; 1024], [0_u8; 1024]);
+
+    let mut too_small = [0_u8; 50];
+    assert!(h_i.write_message(b"payload", &mut too_small).is_err());
+
+    let len = h_i.write_message(b"payload", &mut msg)?;
+    let len = h_r
+        .read_message(&msg[..len], &mut payload)
+        .expect("message written after a failed write should be readable");
+    assert_eq!(&payload[..len], b"payload");
+
+    assert_transport_works(h_i, h_r)
 }
 
 #[test]

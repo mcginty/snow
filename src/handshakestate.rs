@@ -12,7 +12,7 @@ use crate::{
     stateless_transportstate::StatelessTransportState,
     symmetricstate::SymmetricState,
     transportstate::TransportState,
-    types::{Dh, Hash, Random},
+    types::{Checkpoint, Dh, Hash, Random},
     utils::Toggle,
 };
 #[cfg(not(feature = "std"))]
