@@ -698,9 +698,9 @@ mod tests {
         let mut hasher = HashSHA256::default();
         hasher.input(b"abc");
         hasher.result(&mut output);
-        assert!(
-            hex::encode(output)
-                == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        assert_eq!(
+            hex::encode(output),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
     }
 
@@ -715,17 +715,17 @@ mod tests {
         let mut output1 = [0_u8; 32];
         let mut hasher = HashSHA256::default();
         hasher.hmac(&key, &data, &mut output1);
-        assert!(
-            hex::encode(output1)
-                == "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"
+        assert_eq!(
+            hex::encode(output1),
+            "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"
         );
 
         let mut output2 = [0_u8; 64];
         let mut hasher = HashSHA512::default();
         hasher.hmac(&key, &data, &mut output2);
-        assert!(
-            hex::encode(output2)
-                == "fa73b0089d56a284efb0f0756c890be9\
+        assert_eq!(
+            hex::encode(output2),
+            "fa73b0089d56a284efb0f0756c890be9\
                                      b1b5dbdd8ee81a3655f83e33b2279d39\
                                      bf3e848279a722c806b485a47e67c807\
                                      b946a337bee8942674278859e13292fb"
@@ -740,9 +740,9 @@ mod tests {
         let mut hasher = HashBLAKE2b::default();
         hasher.input(b"abc");
         hasher.result(&mut output);
-        assert!(
-            hex::encode(output)
-                == "ba80a53f981c4d0d6a2797b69f12f6e9\
+        assert_eq!(
+            hex::encode(output),
+            "ba80a53f981c4d0d6a2797b69f12f6e9\
                                     4c212f14685ac4b74b12bb6fdbffa2d1\
                                     7d87c5392aab792dc252d5de4533cc95\
                                     18d38aa8dbf1925ab92386edd4009923"
@@ -757,9 +757,9 @@ mod tests {
         let mut hasher = HashBLAKE2s::default();
         hasher.input(b"abc");
         hasher.result(&mut output);
-        assert!(
-            hex::encode(output)
-                == "508c5e8c327c14e2e1a72ba34eeb452f\
+        assert_eq!(
+            hex::encode(output),
+            "508c5e8c327c14e2e1a72ba34eeb452f\
                     37458b209ed63a294d999b4c86675982"
         );
     }
@@ -821,13 +821,13 @@ mod tests {
         let mut cipher1 = CipherAesGcm::default();
         cipher1.set(&key);
         cipher1.encrypt(nonce, &authtext, &plaintext, &mut ciphertext);
-        assert!(hex::encode(ciphertext) == "530f8afbc74536b9a963b4f1c4cb738b");
+        assert_eq!(hex::encode(ciphertext), "530f8afbc74536b9a963b4f1c4cb738b");
 
         let mut resulttext = [0_u8; 1];
         let mut cipher2 = CipherAesGcm::default();
         cipher2.set(&key);
         cipher2.decrypt(nonce, &authtext, &ciphertext, &mut resulttext).unwrap();
-        assert!(resulttext[0] == 0);
+        assert_eq!(resulttext[0], 0);
         ciphertext[0] ^= 1;
         assert!(cipher2.decrypt(nonce, &authtext, &ciphertext, &mut resulttext).is_err());
 
@@ -837,16 +837,16 @@ mod tests {
         let mut cipher3 = CipherAesGcm::default();
         cipher3.set(&key);
         cipher3.encrypt(nonce, &authtext, &plaintext2, &mut ciphertext2);
-        assert!(
-            hex::encode(ciphertext2)
-                == "cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919"
+        assert_eq!(
+            hex::encode(ciphertext2),
+            "cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919"
         );
 
         let mut resulttext2 = [1_u8; 16];
         let mut cipher4 = CipherAesGcm::default();
         cipher4.set(&key);
         cipher4.decrypt(nonce, &authtext, &ciphertext2, &mut resulttext2).unwrap();
-        assert!(plaintext2 == resulttext2);
+        assert_eq!(plaintext2, resulttext2);
         ciphertext2[0] ^= 1;
         assert!(cipher4.decrypt(nonce, &authtext, &ciphertext2, &mut resulttext2).is_err());
     }
@@ -868,7 +868,7 @@ mod tests {
         let mut cipher2 = CipherChaChaPoly::default();
         cipher2.set(&key);
         cipher2.decrypt(nonce, &authtext, &ciphertext, &mut resulttext).unwrap();
-        assert!(resulttext[0] == 0);
+        assert_eq!(resulttext[0], 0);
         ciphertext[0] ^= 1;
         assert!(cipher2.decrypt(nonce, &authtext, &ciphertext, &mut resulttext).is_err());
     }
@@ -890,7 +890,7 @@ mod tests {
         let mut cipher2 = CipherChaChaPoly::default();
         cipher2.set(&key);
         cipher2.decrypt(nonce, &authtext, &ciphertext, &mut resulttext).unwrap();
-        assert!(hex::encode(resulttext) == hex::encode(plaintext));
+        assert_eq!(hex::encode(resulttext), hex::encode(plaintext));
     }
 
     #[test]
@@ -910,7 +910,7 @@ mod tests {
         let mut cipher2 = CipherXChaChaPoly::default();
         cipher2.set(&key);
         cipher2.decrypt(nonce, &authtext, &ciphertext, &mut resulttext).unwrap();
-        assert!(hex::encode(resulttext) == hex::encode(plaintext));
+        assert_eq!(hex::encode(resulttext), hex::encode(plaintext));
     }
 
     #[test]
@@ -977,7 +977,7 @@ mod tests {
                                  6d206f74686572207468616e20617320\
                                  2fe2809c776f726b20696e2070726f67\
                                  726573732e2fe2809d";
-        assert!(hex::encode(&out[..ciphertext.len()]) == desired_plaintext);
+        assert_eq!(hex::encode(&out[..ciphertext.len()]), desired_plaintext);
     }
 
     #[test]
