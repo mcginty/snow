@@ -55,6 +55,7 @@ std = [
     "ring?/std",
     "blake2?/std",
     "blake3?/std",
+    "p256?/std",
     "sha2?/alloc",
 ]
 
@@ -91,7 +92,7 @@ blake2 = { version = "0.10", optional = true, default-features = false }
 blake3 = { version = "1.8", optional = true, default-features = false }
 sha2 = { version = "0.11", optional = true, default-features = false }
 curve25519-dalek = { version = "5.1", optional = true, default-features = false }
-p256 = { version = "0.13.2", features = ["ecdh"], optional = true }
+p256 = { version = "0.13.2", default-features = false, features = ["ecdh"], optional = true }
 
 pqcrypto-kyber = { version = "0.8", optional = true }
 pqcrypto-traits = { version = "0.3", optional = true }
