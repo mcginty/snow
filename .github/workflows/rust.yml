@@ -48,3 +48,14 @@ jobs:
         run: mise exec -- bash -c 'rustup toolchain install "$CLIPPY_TOOLCHAIN" --profile minimal --component clippy'
       - name: Run clippy
         run: mise run lint
+
+  no-std:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: jdx/mise-action@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Install bare-metal target
+        run: mise exec -- rustup target add thumbv6m-none-eabi
+      - name: Build without std
+        run: mise run check-nostd

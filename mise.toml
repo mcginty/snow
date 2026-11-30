@@ -15,7 +15,7 @@ run = "cargo build"
 
 [tasks.lint]
 description = "Run clippy"
-run = "cargo +$CLIPPY_TOOLCHAIN clippy --workspace --all-targets --features 'snow/hfs snow/use-pqcrypto-kyber1024 snow/use-p256 snow/use-xchacha20poly1305 snow/vector-tests' -- -Dwarnings"
+run = "cargo +$CLIPPY_TOOLCHAIN clippy --workspace --all-targets --features 'snow/hfs snow/use-pqcrypto-kyber1024 snow/use-p256 snow/use-xchacha20poly1305 snow/use-blake3 snow/risky-raw-split snow/vector-tests' -- -Dwarnings"
 
 [tasks.fmt]
 description = "Format code"
@@ -28,6 +28,10 @@ run = "cargo fmt --check"
 [tasks.bench]
 description = "Run benchmarks"
 run = "cargo bench -p snow-benches"
+
+[tasks.check-nostd]
+description = "Build for a bare-metal target to catch std leaking in through dependencies"
+run = "cargo check -p snow --lib --target thumbv6m-none-eabi --no-default-features --features 'default-resolver use-curve25519 use-chacha20poly1305 use-xchacha20poly1305 use-aes-gcm use-blake2 use-sha2 use-blake3 use-p256'"
 
 [tasks.check]
 description = "Check all targets compile"
