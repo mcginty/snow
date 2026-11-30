@@ -5,40 +5,12 @@
 #![allow(non_snake_case)]
 
 use hex::FromHex;
-use snow::{
-    resolvers::{CryptoResolver, DefaultResolver},
-    Builder, Error,
-};
+use snow::{Builder, Error};
 
-use rand_core::{impls, RngCore};
-use snow::{params::*, types::*};
+use snow::params::*;
 use x25519_dalek as x25519;
 
 type TestResult = Result<(), Box<dyn core::error::Error>>;
-
-#[derive(Default)]
-struct CountingRng(u64);
-
-impl RngCore for CountingRng {
-    fn next_u32(&mut self) -> u32 {
-        u32::try_from(self.next_u64()).expect("u32 should be plenty")
-    }
-
-    fn next_u64(&mut self) -> u64 {
-        self.0 += 1;
-        self.0
-    }
-
-    fn fill_bytes(&mut self, dest: &mut [u8]) {
-        impls::fill_bytes_via_next(self, dest);
-    }
-}
-impl Random for CountingRng {
-    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), snow::Error> {
-        self.fill_bytes(dest);
-        Ok(())
-    }
-}
 
 #[allow(clippy::cast_possible_truncation)]
 fn get_inc_key(start: u8) -> [u8; 32] {
@@ -47,42 +19,6 @@ fn get_inc_key(start: u8) -> [u8; 32] {
         k[usize::from(i)] = start + i;
     }
     k
-}
-
-#[allow(unused)]
-struct TestResolver {
-    next_byte: u8,
-    parent: DefaultResolver,
-}
-
-#[allow(unused)]
-impl TestResolver {
-    pub fn new(next_byte: u8) -> Self {
-        TestResolver { next_byte, parent: DefaultResolver }
-    }
-
-    pub fn next_byte(&mut self, next_byte: u8) {
-        self.next_byte = next_byte;
-    }
-}
-
-impl CryptoResolver for TestResolver {
-    fn resolve_rng(&self) -> Option<Box<dyn Random>> {
-        let rng = CountingRng(u64::from(self.next_byte));
-        Some(Box::new(rng))
-    }
-
-    fn resolve_dh(&self, choice: &DHChoice) -> Option<Box<dyn Dh>> {
-        self.parent.resolve_dh(choice)
-    }
-
-    fn resolve_hash(&self, choice: &HashChoice) -> Option<Box<dyn Hash>> {
-        self.parent.resolve_hash(choice)
-    }
-
-    fn resolve_cipher(&self, choice: &CipherChoice) -> Option<Box<dyn Cipher>> {
-        self.parent.resolve_cipher(choice)
-    }
 }
 
 #[test]
@@ -252,7 +188,9 @@ fn test_Xpsk0_expected_value() -> TestResult {
     let len = h_i.write_message(&[], &mut buf)?;
     assert_eq!(len, 96);
 
-    let expected = Vec::<u8>::from_hex("79a631eede1bf9c98f12032cdeadd0e7a079398fc786b88cc846ec89af85a51ad51eef529db0dd9127d4aa59a9183e118337d75a4e55e7e00f85c3d20ede536dd0112eec8c3b2a514018a90ab685b027dd24aa0c70b0c0f00524cc23785028b9")?;
+    let expected = Vec::<u8>::from_hex(
+        "79a631eede1bf9c98f12032cdeadd0e7a079398fc786b88cc846ec89af85a51ad51eef529db0dd9127d4aa59a9183e118337d75a4e55e7e00f85c3d20ede536dd0112eec8c3b2a514018a90ab685b027dd24aa0c70b0c0f00524cc23785028b9",
+    )?;
 
     println!("\nreality:  {}", hex::encode(&buf[..len]));
     println!("expected: {}", hex::encode(&expected));
@@ -323,7 +261,9 @@ fn test_XXpsk0_expected_value() -> TestResult {
     let len = h_r.read_message(&buf[..len], &mut buf2)?;
     assert_eq!(len, 0);
 
-    let expected = Vec::<u8>::from_hex("072b7bbd237ac602c4aa938db36998f31ca4750752d1758d59850c627d0bdbc51205592c3baa101b4a31f062695b7c1dbee99d5123fbd2ad03052078c570e028")?;
+    let expected = Vec::<u8>::from_hex(
+        "072b7bbd237ac602c4aa938db36998f31ca4750752d1758d59850c627d0bdbc51205592c3baa101b4a31f062695b7c1dbee99d5123fbd2ad03052078c570e028",
+    )?;
     println!("\nreality:  {}", hex::encode(&buf[..64]));
     println!("expected: {}", hex::encode(&expected));
     assert_eq!(&buf[..64], &expected[..]);
