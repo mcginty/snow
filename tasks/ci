@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 
 # Keep in sync with the matrix in .github/workflows/rust.yml.
-TOOLCHAINS=(1.85.0 stable beta nightly)
+TOOLCHAINS=(1.87.0 stable beta nightly)
 
 mise run lint
 mise run check-nostd

@@ -10,7 +10,7 @@ categories = ["cryptography"]
 readme = "README.md"
 keywords = ["noise", "protocol", "crypto"]
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.87"
 
 [workspace]
 members = ["benches"]
