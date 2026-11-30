@@ -39,14 +39,18 @@ use pqcrypto_kyber::kyber1024;
 use pqcrypto_traits::kem::{Ciphertext, PublicKey, SecretKey, SharedSecret};
 
 use super::CryptoResolver;
+#[cfg(any(
+    feature = "use-aes-gcm",
+    feature = "use-chacha20poly1305",
+    feature = "use-xchacha20poly1305"
+))]
+use crate::constants::TAGLEN;
 use crate::{
     Error,
     constants::CIPHERKEYLEN,
     params::{CipherChoice, DHChoice, HashChoice},
     types::{Cipher, Dh, Hash, Random},
 };
-#[cfg(any(feature = "use-aes-gcm", feature = "use-chacha20poly1305", feature = "use-xchacha20poly1305"))]
-use crate::constants::TAGLEN;
 
 // NB: Intentionally private so RNG details aren't leaked into
 // the public API.
@@ -761,6 +765,26 @@ mod tests {
             hex::encode(output),
             "508c5e8c327c14e2e1a72ba34eeb452f\
                     37458b209ed63a294d999b4c86675982"
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "use-blake3")]
+    fn test_blake3() {
+        let mut output = [0_u8; 32];
+        let mut hasher = HashBlake3::default();
+        hasher.result(&mut output);
+        assert_eq!(
+            hex::encode(output),
+            "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        );
+
+        hasher.reset();
+        hasher.input(b"abc");
+        hasher.result(&mut output);
+        assert_eq!(
+            hex::encode(output),
+            "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85"
         );
     }
 

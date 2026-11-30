@@ -509,9 +509,12 @@ impl HandshakeState {
     /// feature has to be enabled to use this function.
     #[cfg(feature = "risky-raw-split")]
     pub fn dangerously_get_raw_split(&mut self) -> ([u8; CIPHERKEYLEN], [u8; CIPHERKEYLEN]) {
-        let mut output = ([0u8; MAXHASHLEN], [0u8; MAXHASHLEN]);
+        let mut output = ([0_u8; MAXHASHLEN], [0_u8; MAXHASHLEN]);
         self.symmetricstate.split_raw(&mut output.0, &mut output.1);
-        (output.0[..CIPHERKEYLEN].try_into().unwrap(), output.1[..CIPHERKEYLEN].try_into().unwrap())
+        let mut keys = ([0_u8; CIPHERKEYLEN], [0_u8; CIPHERKEYLEN]);
+        keys.0.copy_from_slice(&output.0[..CIPHERKEYLEN]);
+        keys.1.copy_from_slice(&output.1[..CIPHERKEYLEN]);
+        keys
     }
 
     /// Convert this `HandshakeState` into a `TransportState` with an internally stored nonce.

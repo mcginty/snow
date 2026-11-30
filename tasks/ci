@@ -7,6 +7,7 @@ set -Eeuo pipefail
 TOOLCHAINS=(1.85.0 stable beta nightly)
 
 mise run lint
+mise run check-nostd
 for tc in "${TOOLCHAINS[@]}"; do
     echo "=== test suite on $tc ==="
     RUSTUP_TOOLCHAIN="$tc" "$(dirname "$0")/test"

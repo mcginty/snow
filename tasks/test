@@ -5,12 +5,14 @@ set -Eeuxo pipefail
 TARGET="${1:-}"
 nextest() { cargo nextest run ${TARGET:+--target "$TARGET"} "$@"; }
 
-COMMON_FEATURES="use-p256 use-xchacha20poly1305 vector-tests"
+COMMON_FEATURES="use-p256 use-xchacha20poly1305 use-blake3 risky-raw-split vector-tests"
 if ! rustc -vV | grep 'host: .*windows' &> /dev/null; then
     COMMON_FEATURES="hfs use-pqcrypto-kyber1024 $COMMON_FEATURES"
 fi
 
 cargo check --tests --examples
+# nextest doesn't run doctests
+cargo test --doc ${TARGET:+--target "$TARGET"}
 nextest --no-default-features
 # Custom set of crypto without std
 nextest --no-default-features --features "default-resolver use-curve25519 use-blake2 use-chacha20poly1305"

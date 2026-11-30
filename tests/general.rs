@@ -332,6 +332,73 @@ fn test_XXpsk3_sanity_session() -> TestResult {
 }
 
 #[test]
+#[cfg(feature = "use-blake3")]
+fn test_sanity_blake3_session() -> TestResult {
+    let params: NoiseParams = "Noise_XX_25519_ChaChaPoly_BLAKE3".parse()?;
+    assert_eq!(params.hash, HashChoice::Blake3);
+    let mut h_i = Builder::new(params.clone()).local_private_key(&get_inc_key(0))?.build_initiator()?;
+    let mut h_r = Builder::new(params).local_private_key(&get_inc_key(1))?.build_responder()?;
+
+    let mut buffer_msg = [0_u8; 200];
+    let mut buffer_out = [0_u8; 200];
+    let len = h_i.write_message(b"abc", &mut buffer_msg)?;
+    h_r.read_message(&buffer_msg[..len], &mut buffer_out)?;
+    let len = h_r.write_message(b"defg", &mut buffer_msg)?;
+    h_i.read_message(&buffer_msg[..len], &mut buffer_out)?;
+    let len = h_i.write_message(b"", &mut buffer_msg)?;
+    h_r.read_message(&buffer_msg[..len], &mut buffer_out)?;
+    assert_eq!(h_i.get_handshake_hash(), h_r.get_handshake_hash());
+
+    let mut h_i = h_i.into_transport_mode()?;
+    let mut h_r = h_r.into_transport_mode()?;
+
+    let len = h_i.write_message(b"hack the planet", &mut buffer_msg)?;
+    let len = h_r.read_message(&buffer_msg[..len], &mut buffer_out)?;
+    assert_eq!(&buffer_out[..len], b"hack the planet");
+    Ok(())
+}
+
+#[test]
+#[cfg(all(feature = "risky-raw-split", feature = "use-chacha20poly1305"))]
+fn test_raw_split_matches_transport_keys() -> TestResult {
+    use snow::resolvers::{CryptoResolver, DefaultResolver};
+
+    let params: NoiseParams = "Noise_NN_25519_ChaChaPoly_SHA256".parse()?;
+    let mut h_i = Builder::new(params.clone()).build_initiator()?;
+    let mut h_r = Builder::new(params).build_responder()?;
+
+    let mut buffer_msg = [0_u8; 200];
+    let mut buffer_out = [0_u8; 200];
+    let len = h_i.write_message(b"", &mut buffer_msg)?;
+    h_r.read_message(&buffer_msg[..len], &mut buffer_out)?;
+    let len = h_r.write_message(b"", &mut buffer_msg)?;
+    h_i.read_message(&buffer_msg[..len], &mut buffer_out)?;
+
+    // Both sides derive the same pair, in spec order (initiator->responder key first).
+    let (k1, k2) = h_i.dangerously_get_raw_split();
+    assert_eq!((k1, k2), h_r.dangerously_get_raw_split());
+    assert_ne!(k1, k2);
+
+    // The raw keys must be the ones transport mode actually uses.
+    let mut h_i = h_i.into_transport_mode()?;
+    let mut h_r = h_r.into_transport_mode()?;
+    let mut cipher = DefaultResolver
+        .resolve_cipher(&CipherChoice::ChaChaPoly)
+        .ok_or("ChaChaPoly not available from DefaultResolver")?;
+
+    let len = h_i.write_message(b"initiator to responder", &mut buffer_msg)?;
+    cipher.set(&k1);
+    let len = cipher.decrypt(0, &[], &buffer_msg[..len], &mut buffer_out)?;
+    assert_eq!(&buffer_out[..len], b"initiator to responder");
+
+    let len = h_r.write_message(b"responder to initiator", &mut buffer_msg)?;
+    cipher.set(&k2);
+    let len = cipher.decrypt(0, &[], &buffer_msg[..len], &mut buffer_out)?;
+    assert_eq!(&buffer_out[..len], b"responder to initiator");
+    Ok(())
+}
+
+#[test]
 fn test_rekey() -> TestResult {
     let params: NoiseParams = "Noise_NN_25519_ChaChaPoly_SHA256".parse()?;
     let mut h_i = Builder::new(params.clone()).build_initiator()?;
