@@ -49,6 +49,14 @@ jobs:
       - name: Run clippy
         run: mise run lint
 
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: jdx/mise-action@v4
+      - name: Run cargo-deny
+        run: mise run deny
+
   no-std:
     runs-on: ubuntu-latest
     steps:

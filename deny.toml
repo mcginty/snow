@@ -1,0 +1,35 @@
+[graph]
+all-features = true
+
+[advisories]
+unmaintained = "all"
+yanked = "deny"
+ignore = [
+    # The optional `use-pqcrypto-kyber1024` (HFS) backend depends on the
+    # pqcrypto-kyber family, which is unmaintained. Remove these once it's
+    # migrated to `pqcrypto-mlkem` or another ML-KEM implementation.
+    { id = "RUSTSEC-2024-0381", reason = "pqcrypto-kyber unmaintained; optional HFS backend, pending ML-KEM migration" },
+    { id = "RUSTSEC-2026-0162", reason = "pqcrypto-traits unmaintained; optional HFS backend, pending ML-KEM migration" },
+    { id = "RUSTSEC-2026-0163", reason = "pqcrypto-internals unmaintained; optional HFS backend, pending ML-KEM migration" },
+]
+
+[licenses]
+confidence-threshold = 0.93
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+]
+
+[bans]
+# Duplicates currently from ring and pqcrypto pinning older getrandom
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
