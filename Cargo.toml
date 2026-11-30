@@ -12,6 +12,10 @@ keywords = ["noise", "protocol", "crypto"]
 edition = "2024"
 rust-version = "1.85"
 
+[workspace]
+members = ["benches"]
+exclude = ["hfuzz"]
+
 # This is slightly mumbo-jumboey, but in short:
 # Features with a -resolver suffix simply enables the existence of a specific resolver,
 # and -accelerated suffix means that this resolver will be the default used by the Builder.
@@ -71,10 +75,6 @@ use-pqcrypto-kyber1024 = [
 ]
 use-p256 = ["p256", "default-resolver"]
 
-[[bench]]
-name = "benches"
-harness = false
-
 [badges]
 travis-ci = { repository = "mcginty/snow", branch = "master" }
 
@@ -100,7 +100,6 @@ pqcrypto-traits = { version = "0.3", optional = true }
 ring = { version = "0.17.12", optional = true }
 
 [dev-dependencies]
-criterion = "0.8"
 serde = "1.0"
 serde_json = "1.0"
 serde_derive = "1.0"
@@ -119,10 +118,13 @@ features = ["ring-resolver"]
 all-features = false
 no-default-features = false
 
-[lints.rust]
+[lints]
+workspace = true
+
+[workspace.lints.rust]
 unsafe_code = "forbid"
 
-[lints.clippy]
+[workspace.lints.clippy]
 unseparated_literal_suffix = "warn"
 std_instead_of_core = "warn"
 as_conversions = "warn"
@@ -133,5 +135,3 @@ missing_assert_message = "warn"
 pedantic = { level = "warn", priority = -1 }
 doc_markdown = "allow"
 used_underscore_items = "allow"
-allow-unwrap-in-tests = "allow"
-match_on_vec_items = "allow"

@@ -37,3 +37,14 @@ jobs:
         run: echo "LIBCLANG_PATH=$((gcm clang).source -replace "clang.exe")" >> $env:GITHUB_ENV
       - name: Run tests
         run: mise run test
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: jdx/mise-action@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Install pinned clippy toolchain
+        run: mise exec -- bash -c 'rustup toolchain install "$CLIPPY_TOOLCHAIN" --profile minimal --component clippy'
+      - name: Run clippy
+        run: mise run lint

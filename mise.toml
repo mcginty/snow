@@ -3,6 +3,9 @@ rust = "stable"
 "cargo:cargo-nextest" = "latest"
 cargo-binstall = "latest"
 
+[env]
+CLIPPY_TOOLCHAIN = "1.100"
+
 [task_config]
 includes = ["tasks"]
 
@@ -11,8 +14,8 @@ description = "Build the project"
 run = "cargo build"
 
 [tasks.lint]
-description = "Run clippy (use on MSRV 1.85)"
-run = "cargo clippy --features 'hfs use-pqcrypto-kyber1024 use-p256 use-xchacha20poly1305 vector-tests' --tests --benches --examples -- -Dwarnings"
+description = "Run clippy"
+run = "cargo +$CLIPPY_TOOLCHAIN clippy --workspace --all-targets --features 'snow/hfs snow/use-pqcrypto-kyber1024 snow/use-p256 snow/use-xchacha20poly1305 snow/vector-tests' -- -Dwarnings"
 
 [tasks.fmt]
 description = "Format code"
@@ -24,9 +27,8 @@ run = "cargo fmt --check"
 
 [tasks.bench]
 description = "Run benchmarks"
-run = "cargo bench"
+run = "cargo bench -p snow-benches"
 
 [tasks.check]
 description = "Check all targets compile"
-run = "cargo check --features 'hfs use-pqcrypto-kyber1024 use-p256 use-blake3 use-xchacha20poly1305' --benches --tests --examples"
-
+run = "cargo check --workspace --all-targets --features 'snow/hfs snow/use-pqcrypto-kyber1024 snow/use-p256 snow/use-blake3 snow/use-xchacha20poly1305'"
