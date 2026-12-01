@@ -123,6 +123,9 @@ impl SymmetricState {
         let output_len = if self.inner.has_key {
             self.cipherstate.encrypt_ad(&self.inner.h[..hash_len], plaintext, out)?
         } else {
+            if out.len() < plaintext.len() {
+                return Err(Error::Input);
+            }
             copy_slices!(plaintext, out);
             plaintext.len()
         };
