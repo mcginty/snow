@@ -33,6 +33,8 @@ impl CipherState {
     ) -> Result<usize, Error> {
         if !self.has_key {
             return Err(StateProblem::MissingKeyMaterial.into());
+        } else if out.len() < plaintext.len() + TAGLEN {
+            return Err(Error::Input);
         }
 
         validate_nonce(self.n)?;
@@ -135,6 +137,8 @@ impl StatelessCipherState {
     ) -> Result<usize, Error> {
         if !self.has_key {
             return Err(StateProblem::MissingKeyMaterial.into());
+        } else if out.len() < plaintext.len() + TAGLEN {
+            return Err(Error::Input);
         }
 
         validate_nonce(nonce)?;

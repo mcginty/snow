@@ -7,25 +7,38 @@ use crate::{
 
 #[derive(Copy, Clone)]
 pub(crate) struct SymmetricStateData {
-    h:       [u8; MAXHASHLEN],
-    ck:      [u8; MAXHASHLEN],
+    h: [u8; MAXHASHLEN],
+    ck: [u8; MAXHASHLEN],
     has_key: bool,
+    // A copy of the key held by `cipherstate`, kept so that a checkpoint can
+    // restore it. The key itself lives inside the boxed `Cipher` and can't be
+    // read back out.
+    cipher_key: [u8; CIPHERKEYLEN],
+}
+
+/// Everything needed to roll a `SymmetricState` back after a failed handshake
+/// message: the symmetric state itself plus the nonce of the inner `CipherState`
+/// (its key is `inner.cipher_key`).
+pub(crate) struct SymmetricStateCheckpoint {
+    inner: SymmetricStateData,
+    cipher_n: u64,
 }
 
 impl Default for SymmetricStateData {
     fn default() -> Self {
         SymmetricStateData {
-            h:       [0u8; MAXHASHLEN],
-            ck:      [0u8; MAXHASHLEN],
+            h: [0u8; MAXHASHLEN],
+            ck: [0u8; MAXHASHLEN],
             has_key: false,
+            cipher_key: [0u8; CIPHERKEYLEN],
         }
     }
 }
 
 pub(crate) struct SymmetricState {
     cipherstate: CipherState,
-    hasher:      Box<dyn Hash>,
-    inner:       SymmetricStateData,
+    hasher: Box<dyn Hash>,
+    inner: SymmetricStateData,
 }
 
 impl SymmetricState {
@@ -57,7 +70,8 @@ impl SymmetricState {
             &mut [],
         );
         copy_slices!(hkdf_output.0, &mut self.inner.ck);
-        self.cipherstate.set(&hkdf_output.1[..CIPHERKEYLEN], 0);
+        self.inner.cipher_key.copy_from_slice(&hkdf_output.1[..CIPHERKEYLEN]);
+        self.cipherstate.set(&self.inner.cipher_key, 0);
         self.inner.has_key = true;
     }
 
@@ -82,7 +96,8 @@ impl SymmetricState {
         );
         copy_slices!(hkdf_output.0, &mut self.inner.ck);
         self.mix_hash(&hkdf_output.1[..hash_len]);
-        self.cipherstate.set(&hkdf_output.2[..CIPHERKEYLEN], 0);
+        self.inner.cipher_key.copy_from_slice(&hkdf_output.2[..CIPHERKEYLEN]);
+        self.cipherstate.set(&self.inner.cipher_key, 0);
     }
 
     pub fn has_key(&self) -> bool {
@@ -99,6 +114,9 @@ impl SymmetricState {
         let output_len = if self.inner.has_key {
             self.cipherstate.encrypt_ad(&self.inner.h[..hash_len], plaintext, out)?
         } else {
+            if out.len() < plaintext.len() {
+                return Err(Error::Input);
+            }
             copy_slices!(plaintext, out);
             plaintext.len()
         };
@@ -133,12 +151,15 @@ impl SymmetricState {
         self.hasher.hkdf(&self.inner.ck[..hash_len], &[0u8; 0], 2, out1, out2, &mut []);
     }
 
-    pub(crate) fn checkpoint(&mut self) -> SymmetricStateData {
-        self.inner
+    pub(crate) fn checkpoint(&self) -> SymmetricStateCheckpoint {
+        SymmetricStateCheckpoint { inner: self.inner, cipher_n: self.cipherstate.nonce() }
     }
 
-    pub(crate) fn restore(&mut self, checkpoint: SymmetricStateData) {
-        self.inner = checkpoint;
+    pub(crate) fn restore(&mut self, checkpoint: SymmetricStateCheckpoint) {
+        self.inner = checkpoint.inner;
+        if checkpoint.inner.has_key {
+            self.cipherstate.set(&checkpoint.inner.cipher_key, checkpoint.cipher_n);
+        }
     }
 
     pub fn handshake_hash(&self) -> &[u8] {
