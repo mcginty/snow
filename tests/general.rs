@@ -1289,3 +1289,81 @@ fn test_stateful_nonce_increment_behavior() -> TestResult {
     assert!(h_r.read_message(&buffer_msg[..len], &mut buffer_out).is_err());
     Ok(())
 }
+
+fn is_key_length_error<T>(result: &Result<T, Error>) -> bool {
+    matches!(result, Err(Error::Init(snow::error::InitStage::ValidateKeyLengths)))
+}
+
+#[test]
+fn test_builder_rejects_bad_local_private_key_lengths() -> TestResult {
+    let params: NoiseParams = "Noise_XX_25519_ChaChaPoly_SHA256".parse()?;
+    for len in [0, 31, 33, 57] {
+        let key = vec![1_u8; len];
+        let builder = Builder::new(params.clone()).local_private_key(&key)?;
+        assert!(is_key_length_error(&builder.build_initiator()), "accepted {len}-byte private key");
+        let builder = Builder::new(params.clone()).local_private_key(&key)?;
+        assert!(is_key_length_error(&builder.build_responder()), "accepted {len}-byte private key");
+    }
+    Builder::new(params).local_private_key(&[1_u8; 32])?.build_initiator()?;
+    Ok(())
+}
+
+#[test]
+fn test_builder_rejects_bad_remote_public_key_lengths() -> TestResult {
+    let params: NoiseParams = "Noise_NK_25519_ChaChaPoly_SHA256".parse()?;
+    for len in [0, 31, 33, 56, 57] {
+        let key = vec![1_u8; len];
+        let builder = Builder::new(params.clone()).remote_public_key(&key)?;
+        assert!(is_key_length_error(&builder.build_initiator()), "accepted {len}-byte public key");
+    }
+    Builder::new(params).remote_public_key(&[1_u8; 32])?.build_initiator()?;
+    Ok(())
+}
+
+#[test]
+fn test_builder_rejects_bad_fixed_ephemeral_key_lengths() -> TestResult {
+    let params: NoiseParams = "Noise_NN_25519_ChaChaPoly_SHA256".parse()?;
+    for len in [0, 31, 33, 57] {
+        let key = vec![1_u8; len];
+        let builder = Builder::new(params.clone()).fixed_ephemeral_key_for_testing_only(&key);
+        assert!(
+            is_key_length_error(&builder.build_initiator()),
+            "accepted {len}-byte ephemeral key"
+        );
+    }
+    Builder::new(params).fixed_ephemeral_key_for_testing_only(&[1_u8; 32]).build_initiator()?;
+    Ok(())
+}
+
+#[test]
+#[cfg(feature = "use-p256")]
+fn test_builder_rejects_bad_p256_key_lengths() -> TestResult {
+    let params: NoiseParams = "Noise_NK_P256_ChaChaPoly_SHA256".parse()?;
+    for len in [32, 64, 66] {
+        let key = vec![4_u8; len];
+        let builder = Builder::new(params.clone()).remote_public_key(&key)?;
+        assert!(is_key_length_error(&builder.build_initiator()), "accepted {len}-byte public key");
+    }
+
+    let params: NoiseParams = "Noise_XX_P256_ChaChaPoly_SHA256".parse()?;
+    for len in [0, 31, 33, 65] {
+        let key = vec![1_u8; len];
+        let builder = Builder::new(params.clone()).local_private_key(&key)?;
+        assert!(is_key_length_error(&builder.build_initiator()), "accepted {len}-byte private key");
+    }
+    Ok(())
+}
+
+#[test]
+fn test_builder_rejects_bad_key_lengths_unused_by_pattern() -> TestResult {
+    // NN uses neither static key; wrong lengths must still be rejected, not ignored or panic.
+    let params: NoiseParams = "Noise_NN_25519_ChaChaPoly_SHA256".parse()?;
+    for len in [0, 31, 33, 57] {
+        let key = vec![1_u8; len];
+        let builder = Builder::new(params.clone()).remote_public_key(&key)?;
+        assert!(is_key_length_error(&builder.build_initiator()), "accepted {len}-byte public key");
+        let builder = Builder::new(params.clone()).local_private_key(&key)?;
+        assert!(is_key_length_error(&builder.build_responder()), "accepted {len}-byte private key");
+    }
+    Ok(())
+}

@@ -227,6 +227,16 @@ impl<'builder> Builder<'builder> {
         let handshake_cipherstate = CipherState::new(cipher);
         let cipherstates = CipherStates::new(CipherState::new(cipher1), CipherState::new(cipher2))?;
 
+        if matches!(self.s, Some(k) if k.len() != s_dh.priv_len()) {
+            return Err(InitStage::ValidateKeyLengths.into());
+        }
+        if matches!(self.e_fixed, Some(k) if k.len() != e_dh.priv_len() || k.len() > MAXDHLEN) {
+            return Err(InitStage::ValidateKeyLengths.into());
+        }
+        if matches!(self.rs, Some(k) if k.len() != s_dh.pub_len()) {
+            return Err(InitStage::ValidateKeyLengths.into());
+        }
+
         let s = match self.s {
             Some(k) => {
                 (*s_dh).set(k);
