@@ -1355,6 +1355,38 @@ fn test_builder_rejects_bad_p256_key_lengths() -> TestResult {
 }
 
 #[test]
+#[cfg(feature = "use-p256")]
+fn test_p256_transport_get_remote_static_full_length() -> TestResult {
+    // P-256 public keys (65 bytes) are longer than its DH output (32 bytes); the transport-mode
+    // accessors must return the full public key, not one truncated to the DH length.
+    let params: NoiseParams = "Noise_XX_P256_ChaChaPoly_SHA256".parse()?;
+    let keys_i = Builder::new(params.clone()).generate_keypair()?;
+    let keys_r = Builder::new(params.clone()).generate_keypair()?;
+    let mut h_i =
+        Builder::new(params.clone()).local_private_key(&keys_i.private)?.build_initiator()?;
+    let mut h_r = Builder::new(params).local_private_key(&keys_r.private)?.build_responder()?;
+
+    let mut buf = [0_u8; 1024];
+    let mut buf2 = [0_u8; 1024];
+    let len = h_i.write_message(&[], &mut buf)?;
+    let _ = h_r.read_message(&buf[..len], &mut buf2)?;
+    let len = h_r.write_message(&[], &mut buf)?;
+    let _ = h_i.read_message(&buf[..len], &mut buf2)?;
+    let len = h_i.write_message(&[], &mut buf)?;
+    let _ = h_r.read_message(&buf[..len], &mut buf2)?;
+
+    assert_eq!(keys_r.public.len(), 65);
+    assert_eq!(h_i.get_remote_static(), Some(&keys_r.public[..]));
+    assert_eq!(h_r.get_remote_static(), Some(&keys_i.public[..]));
+
+    let t_i = h_i.into_transport_mode()?;
+    let t_r = h_r.into_stateless_transport_mode()?;
+    assert_eq!(t_i.get_remote_static(), Some(&keys_r.public[..]));
+    assert_eq!(t_r.get_remote_static(), Some(&keys_i.public[..]));
+    Ok(())
+}
+
+#[test]
 fn test_builder_rejects_bad_key_lengths_unused_by_pattern() -> TestResult {
     // NN uses neither static key; wrong lengths must still be rejected, not ignored or panic.
     let params: NoiseParams = "Noise_NN_25519_ChaChaPoly_SHA256".parse()?;

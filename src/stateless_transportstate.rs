@@ -16,7 +16,7 @@ use core::{convert::TryFrom, fmt};
 pub struct StatelessTransportState {
     cipherstates: StatelessCipherStates,
     pattern: HandshakePattern,
-    dh_len: usize,
+    pub_len: usize,
     rs: Toggle<[u8; MAXDHLEN]>,
     initiator: bool,
 }
@@ -27,11 +27,11 @@ impl StatelessTransportState {
             return Err(StateProblem::HandshakeNotFinished.into());
         }
 
-        let dh_len = handshake.dh_len();
+        let pub_len = handshake.pub_len();
         let HandshakeState { cipherstates, params, rs, initiator, .. } = handshake;
         let pattern = params.handshake.pattern;
 
-        Ok(Self { cipherstates: cipherstates.into(), pattern, dh_len, rs, initiator })
+        Ok(Self { cipherstates: cipherstates.into(), pattern, pub_len, rs, initiator })
     }
 
     /// Get the remote party's static public key, if available.
@@ -42,7 +42,7 @@ impl StatelessTransportState {
     /// pattern, for example).
     #[must_use]
     pub fn get_remote_static(&self) -> Option<&[u8]> {
-        self.rs.get().map(|rs| &rs[..self.dh_len])
+        self.rs.get().map(|rs| &rs[..self.pub_len])
     }
 
     /// Construct a message from `plaintext`, and write it to the `message`
