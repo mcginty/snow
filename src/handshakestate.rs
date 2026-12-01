@@ -309,14 +309,13 @@ impl HandshakeState {
             }
         }
 
-        if byte_index + payload.len() + TAGLEN > message.len() {
+        let tag_len = if self.symmetricstate.has_key() { TAGLEN } else { 0 };
+        let target_len = byte_index + payload.len() + tag_len;
+        if target_len > message.len() || target_len > MAXMSGLEN {
             return Err(Error::Input);
         }
         byte_index +=
             self.symmetricstate.encrypt_and_mix_hash(payload, &mut message[byte_index..])?;
-        if byte_index > MAXMSGLEN {
-            return Err(Error::Input);
-        }
         if self.pattern_position == (self.message_patterns.len() - 1) {
             self.symmetricstate.split(&mut self.cipherstates.0, &mut self.cipherstates.1);
         }
