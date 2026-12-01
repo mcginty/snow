@@ -835,14 +835,27 @@ fn test_checkpointing_restores_cipher_state_after_failed_write() -> TestResult {
     let (mut h_i, mut h_r) = handshake_pair_until("Noise_XX_25519_ChaChaPoly_SHA256", 2)?;
     let (mut msg, mut payload) = ([0_u8; 1024], [0_u8; 1024]);
 
-    let mut too_small = [0_u8; 50];
-    assert!(h_i.write_message(b"payload", &mut too_small).is_err());
+    // At least 32 bytes so the keystream-reuse check below covers the full static key.
+    let secret = b"this payload must stay secret!!!";
+    let s_pub = x25519::x25519(get_inc_key(0), x25519::X25519_BASEPOINT_BYTES);
 
-    let len = h_i.write_message(b"payload", &mut msg)?;
+    let mut too_small = [0_u8; 50];
+    assert!(h_i.write_message(secret, &mut too_small).is_err());
+
+    let len = h_i.write_message(secret, &mut msg)?;
+
+    // Message 3 is enc(s) [32 + TAGLEN] || enc(payload). If the retry encrypted both
+    // under the same (key, nonce), the stream cipher keystream cancels out and a
+    // passive observer learns s_pub XOR payload.
+    let (c_s, c_p) = (&msg[..32], &msg[48..80]);
+    let leaked: Vec<u8> = c_s.iter().zip(c_p).map(|(a, b)| a ^ b).collect();
+    let plain_xor: Vec<u8> = s_pub.iter().zip(secret).map(|(a, b)| a ^ b).collect();
+    assert_ne!(leaked, plain_xor, "retried write reused a (key, nonce) pair");
+
     let len = h_r
         .read_message(&msg[..len], &mut payload)
         .expect("message written after a failed write should be readable");
-    assert_eq!(&payload[..len], b"payload");
+    assert_eq!(&payload[..len], secret);
 
     assert_transport_works(h_i, h_r)
 }
