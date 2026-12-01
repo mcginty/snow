@@ -1024,6 +1024,52 @@ fn test_checkpointing_hfs_failed_read_recovers() -> TestResult {
 }
 
 #[test]
+#[cfg(feature = "hfs")]
+#[cfg(feature = "use-pqcrypto-kyber1024")]
+fn test_hfs_write_message_short_buffer_errors_instead_of_panicking() -> TestResult {
+    const DH_LEN: usize = 32;
+    const KYBER1024_PUB_LEN: usize = 1568;
+    const KYBER1024_CT_LEN: usize = 1568;
+    const TAG_LEN: usize = 16;
+
+    let params: NoiseParams = "Noise_NNhfs_25519+Kyber1024_ChaChaPoly_SHA256".parse()?;
+    let mut h_i = Builder::new(params.clone()).build_initiator()?;
+    let mut h_r = Builder::new(params).build_responder()?;
+    let mut msg = vec![0_u8; 4096];
+    let mut payload = vec![0_u8; 4096];
+
+    // -> e, e1 (no key yet, so e1 is not encrypted): exactly DH_LEN + KYBER1024_PUB_LEN.
+    let msg1_len = DH_LEN + KYBER1024_PUB_LEN;
+    for short in [KYBER1024_PUB_LEN, msg1_len - 1] {
+        let mut buf = vec![0_u8; short];
+        assert!(
+            matches!(h_i.write_message(&[], &mut buf), Err(Error::Input)),
+            "{short}-byte buffer for message 1 should be rejected"
+        );
+    }
+    let mut exact = vec![0_u8; msg1_len];
+    let len = h_i.write_message(&[], &mut exact)?;
+    assert_eq!(len, msg1_len);
+    h_r.read_message(&exact[..len], &mut payload)?;
+
+    // <- e, ee, ekem1 (keyed): DH_LEN + KYBER1024_CT_LEN + TAG_LEN, then the payload tag.
+    let msg2_len = DH_LEN + KYBER1024_CT_LEN + TAG_LEN + TAG_LEN;
+    let ekem1_len = DH_LEN + KYBER1024_CT_LEN;
+    for short in [ekem1_len, ekem1_len + TAG_LEN - 1, msg2_len - 1] {
+        let mut buf = vec![0_u8; short];
+        assert!(
+            matches!(h_r.write_message(&[], &mut buf), Err(Error::Input)),
+            "{short}-byte buffer for message 2 should be rejected"
+        );
+    }
+    let len = h_r.write_message(&[], &mut msg)?;
+    assert_eq!(len, msg2_len);
+    h_i.read_message(&msg[..len], &mut payload)?;
+
+    assert_transport_works(h_i, h_r)
+}
+
+#[test]
 fn test_get_remote_static() -> TestResult {
     let params: NoiseParams = "Noise_XX_25519_ChaChaPoly_SHA256".parse()?;
     let mut h_i =
