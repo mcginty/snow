@@ -18,7 +18,6 @@ pub(crate) struct SymmetricStateData {
     cipher_key: [u8; CIPHERKEYLEN],
 }
 
-#[derive(Copy, Clone)]
 pub(crate) struct SymmetricStateCheckpoint {
     inner: SymmetricStateData,
     cipher_n: u64,

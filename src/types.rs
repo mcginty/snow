@@ -172,7 +172,7 @@ pub trait Hash: Send + Sync {
 /// A tiny trait to contain the handshake checkpointing to restore good state
 /// upon failure/tainted inputs. This is only ever used during the handshake
 /// phase.
-pub(crate) trait Checkpoint<C: Copy> {
+pub(crate) trait Checkpoint<C> {
     fn checkpoint(&self) -> C;
     fn restore(&mut self, checkpoint: C);
 }

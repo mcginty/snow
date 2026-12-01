@@ -878,6 +878,152 @@ fn test_write_message_encrypted_static_without_room_for_tag() -> TestResult {
 }
 
 #[test]
+fn test_checkpointing_restores_remote_static_after_failed_read() -> TestResult {
+    let (mut h_i, mut h_r) = handshake_pair_until("Noise_XX_25519_ChaChaPoly_SHA256", 2)?;
+    let (mut msg, mut payload) = ([0_u8; 1024], [0_u8; 1024]);
+    let s_pub = x25519::x25519(get_inc_key(0), x25519::X25519_BASEPOINT_BYTES);
+
+    let len = h_i.write_message(b"payload", &mut msg)?;
+    let mut tampered = msg[..len].to_vec();
+    *tampered.last_mut().unwrap() ^= 0x01;
+
+    assert!(h_r.get_remote_static().is_none());
+    assert!(matches!(h_r.read_message(&tampered, &mut payload), Err(Error::Decrypt)));
+    assert!(
+        h_r.get_remote_static().is_none(),
+        "remote static from a rejected message should not be exposed"
+    );
+
+    h_r.read_message(&msg[..len], &mut payload)?;
+    assert_eq!(h_r.get_remote_static(), Some(&s_pub[..]));
+
+    assert_transport_works(h_i, h_r)
+}
+
+#[test]
+fn test_checkpointing_restores_remote_static_after_failed_unencrypted_read() -> TestResult {
+    let (mut h_i, mut h_r) = handshake_pair_until("Noise_IX_25519_ChaChaPoly_SHA256", 0)?;
+    let (mut msg, mut payload) = ([0_u8; 1024], [0_u8; 1024]);
+    let s_pub = x25519::x25519(get_inc_key(0), x25519::X25519_BASEPOINT_BYTES);
+
+    let len = h_i.write_message(b"some payload", &mut msg)?;
+
+    // The payload buffer is too small, so the read fails after `e` and `s` were processed.
+    let mut too_small = [0_u8; 2];
+    assert!(h_r.read_message(&msg[..len], &mut too_small).is_err());
+    assert!(
+        h_r.get_remote_static().is_none(),
+        "remote static from a rejected message should not be exposed"
+    );
+
+    let len = h_r.read_message(&msg[..len], &mut payload)?;
+    assert_eq!(&payload[..len], b"some payload");
+    assert_eq!(h_r.get_remote_static(), Some(&s_pub[..]));
+
+    let len = h_r.write_message(&[], &mut msg)?;
+    h_i.read_message(&msg[..len], &mut payload)?;
+
+    assert_transport_works(h_i, h_r)
+}
+
+#[test]
+fn test_checkpointing_preserves_preset_remote_static() -> TestResult {
+    let params: NoiseParams = "Noise_KK_25519_ChaChaPoly_SHA256".parse()?;
+    let s_pub_i = x25519::x25519(get_inc_key(0), x25519::X25519_BASEPOINT_BYTES);
+    let s_pub_r = x25519::x25519(get_inc_key(1), x25519::X25519_BASEPOINT_BYTES);
+    let mut h_i = Builder::new(params.clone())
+        .local_private_key(&get_inc_key(0))?
+        .remote_public_key(&s_pub_r)?
+        .build_initiator()?;
+    let mut h_r = Builder::new(params)
+        .local_private_key(&get_inc_key(1))?
+        .remote_public_key(&s_pub_i)?
+        .build_responder()?;
+    let (mut msg, mut payload) = ([0_u8; 1024], [0_u8; 1024]);
+
+    let len = h_i.write_message(b"payload", &mut msg)?;
+    let mut tampered = msg[..len].to_vec();
+    *tampered.last_mut().unwrap() ^= 0x01;
+
+    assert!(matches!(h_r.read_message(&tampered, &mut payload), Err(Error::Decrypt)));
+    assert_eq!(h_r.get_remote_static(), Some(&s_pub_i[..]));
+
+    h_r.read_message(&msg[..len], &mut payload)?;
+    let len = h_r.write_message(&[], &mut msg)?;
+    h_i.read_message(&msg[..len], &mut payload)?;
+
+    assert_transport_works(h_i, h_r)
+}
+
+#[test]
+fn test_write_message_rejects_oversized_payload_before_encrypting() -> TestResult {
+    let (mut h_i, mut h_r) = handshake_pair_until("Noise_XX_25519_ChaChaPoly_SHA256", 2)?;
+    let (mut msg, mut payload) = ([0_u8; 1024], [0_u8; 1024]);
+
+    let oversized = vec![0x41_u8; 65535];
+    let mut big_buffer = vec![0_u8; 70000];
+    assert!(matches!(h_i.write_message(&oversized, &mut big_buffer), Err(Error::Input)));
+
+    // Message 3 begins with enc(s) (32 + 16 bytes); nothing after it may have been written.
+    assert!(
+        big_buffer[48..].iter().all(|&b| b == 0),
+        "payload was encrypted into the buffer before the length check failed"
+    );
+
+    let len = h_i.write_message(b"payload", &mut msg)?;
+    let len = h_r.read_message(&msg[..len], &mut payload)?;
+    assert_eq!(&payload[..len], b"payload");
+
+    assert_transport_works(h_i, h_r)
+}
+
+#[test]
+fn test_write_message_allows_max_len_unencrypted_message() -> TestResult {
+    let (mut h_i, mut h_r) = handshake_pair_until("Noise_NN_25519_ChaChaPoly_SHA256", 0)?;
+    let mut msg = vec![0_u8; 70000];
+    let mut payload = vec![0_u8; 70000];
+
+    // NN message 1 is `e` (32 bytes) + plaintext payload.
+    let too_long = vec![0_u8; 65535 - 32 + 1];
+    assert!(matches!(h_i.write_message(&too_long, &mut msg), Err(Error::Input)));
+
+    let max_payload = vec![0x42_u8; 65535 - 32];
+    let len = h_i.write_message(&max_payload, &mut msg)?;
+    assert_eq!(len, 65535);
+
+    let len = h_r.read_message(&msg[..len], &mut payload)?;
+    assert_eq!(&payload[..len], &max_payload[..]);
+    Ok(())
+}
+
+/// Same recovery guarantee for hybrid forward secrecy: the read fails after
+/// `e1` was processed (so `kem_re` is set), and a retry must still complete the
+/// handshake.
+#[test]
+#[cfg(feature = "hfs")]
+#[cfg(feature = "use-pqcrypto-kyber1024")]
+fn test_checkpointing_hfs_failed_read_recovers() -> TestResult {
+    let params: NoiseParams = "Noise_NNhfs_25519+Kyber1024_ChaChaPoly_SHA256".parse()?;
+    let mut h_i = Builder::new(params.clone()).build_initiator()?;
+    let mut h_r = Builder::new(params).build_responder()?;
+    let mut msg = [0_u8; 4096];
+    let mut payload = [0_u8; 4096];
+
+    // -> e, e1
+    let len = h_i.write_message(b"payload", &mut msg)?;
+    let mut too_small = [0_u8; 2];
+    assert!(h_r.read_message(&msg[..len], &mut too_small).is_err());
+    let len = h_r.read_message(&msg[..len], &mut payload)?;
+    assert_eq!(&payload[..len], b"payload");
+
+    // <- e, ee, ekem1
+    let len = h_r.write_message(&[], &mut msg)?;
+    h_i.read_message(&msg[..len], &mut payload)?;
+
+    assert_transport_works(h_i, h_r)
+}
+
+#[test]
 fn test_get_remote_static() -> TestResult {
     let params: NoiseParams = "Noise_XX_25519_ChaChaPoly_SHA256".parse()?;
     let mut h_i =
