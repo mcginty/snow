@@ -117,7 +117,29 @@
 //!
 //! 🏁 XChaChaPoly and P-256 are not in the official specification of Noise, but they are supported
 //! by Snow.
+//!
+//! ## Wiping secrets from memory (`zeroize`)
+//!
+//! The `zeroize` feature (on by default) makes Snow overwrite key material with zeroes when it's
+//! no longer needed, using the [`zeroize`](https://docs.rs/zeroize) crate. This covers private
+//! keys, PSKs, the chaining key and cipher keys held by Snow's own state and by
+//! `default-resolver`'s primitives, the scratch buffers used for HMAC/HKDF, DH and KEM outputs,
+//! and the internal state of the underlying RustCrypto crates (via their own `zeroize` features).
+//!
+//! This is best-effort hardening, not a guarantee. The compiler can leave copies of a value behind
+//! when it is moved, and nothing here can wipe CPU registers or memory the OS has swapped to disk.
+//! It also doesn't cover:
+//!
+//! - **Custom resolvers**: Snow can't wipe the internals of your own [`types::Dh`],
+//!   [`types::Cipher`], [`types::Hash`] or [`types::Kem`] implementations. If they hold secrets,
+//!   they should wipe them in their own `Drop`.
+//! - **`ring`**: `ring` doesn't wipe its keys, so the cipher state held by `resolvers::ring`
+//!   isn't wiped either.
+//! - **Kyber1024** (`use-pqcrypto-kyber1024`): `pqcrypto-kyber` doesn't wipe its secret keys.
+//! - **Values handed to you**: [`Keypair`] and the keys returned by `dangerously_get_raw_split()`
+//!   are yours to wipe.
 
+#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![cfg_attr(not(feature = "std"), no_std)]
 

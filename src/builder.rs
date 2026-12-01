@@ -12,7 +12,7 @@ use crate::{
     handshakestate::HandshakeState,
     params::NoiseParams,
     resolvers::{BoxedCryptoResolver, CryptoResolver},
-    utils::Toggle,
+    utils::{Toggle, Zeroizing},
 };
 use subtle::ConstantTimeEq;
 
@@ -261,15 +261,13 @@ impl<'builder> Builder<'builder> {
 
         let re = Toggle::off([0_u8; MAXDHLEN]);
 
-        let mut psks = [None::<[u8; PSKLEN]>; 10];
+        let mut psks = Zeroizing::new([None::<[u8; PSKLEN]>; 10]);
         for (i, psk) in self.psks.iter().enumerate() {
             if let Some(key) = *psk {
                 if key.len() != PSKLEN {
                     return Err(InitStage::ValidatePskLengths.into());
                 }
-                let mut k = [0_u8; PSKLEN];
-                k.copy_from_slice(key);
-                psks[i] = Some(k);
+                psks[i].insert([0_u8; PSKLEN]).copy_from_slice(key);
             }
         }
 
@@ -284,7 +282,7 @@ impl<'builder> Builder<'builder> {
             re,
             initiator,
             self.params,
-            &psks,
+            psks,
             self.plog.unwrap_or(&[]),
             cipherstates,
         )?;

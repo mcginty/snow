@@ -142,12 +142,42 @@ struct Dh25519 {
     pubkey: [u8; 32],
 }
 
+#[cfg(feature = "use-curve25519")]
+impl Dh25519 {
+    /// Overwrite the secret key with zeroes. Called on drop.
+    fn wipe_secrets(&mut self) {
+        crate::utils::wipe(&mut self.privkey);
+    }
+}
+
+#[cfg(feature = "use-curve25519")]
+impl Drop for Dh25519 {
+    fn drop(&mut self) {
+        self.wipe_secrets();
+    }
+}
+
 /// Wraps p256
 #[cfg(feature = "p256")]
 #[derive(Default)]
 struct P256 {
     privkey: [u8; 32],
     pubkey: Sec1Point,
+}
+
+#[cfg(feature = "p256")]
+impl P256 {
+    /// Overwrite the secret key with zeroes. Called on drop.
+    fn wipe_secrets(&mut self) {
+        crate::utils::wipe(&mut self.privkey);
+    }
+}
+
+#[cfg(feature = "p256")]
+impl Drop for P256 {
+    fn drop(&mut self) {
+        self.wipe_secrets();
+    }
 }
 
 /// Wraps `aes-gcm`'s AES256-GCM implementation.
@@ -157,6 +187,21 @@ struct CipherAesGcm {
     key: [u8; CIPHERKEYLEN],
 }
 
+#[cfg(feature = "use-aes-gcm")]
+impl CipherAesGcm {
+    /// Overwrite the secret key with zeroes. Called on drop.
+    fn wipe_secrets(&mut self) {
+        crate::utils::wipe(&mut self.key);
+    }
+}
+
+#[cfg(feature = "use-aes-gcm")]
+impl Drop for CipherAesGcm {
+    fn drop(&mut self) {
+        self.wipe_secrets();
+    }
+}
+
 /// Wraps `chacha20_poly1305_aead`'s `ChaCha20Poly1305` implementation.
 #[cfg(feature = "use-chacha20poly1305")]
 #[derive(Default)]
@@ -164,11 +209,41 @@ struct CipherChaChaPoly {
     key: [u8; CIPHERKEYLEN],
 }
 
+#[cfg(feature = "use-chacha20poly1305")]
+impl CipherChaChaPoly {
+    /// Overwrite the secret key with zeroes. Called on drop.
+    fn wipe_secrets(&mut self) {
+        crate::utils::wipe(&mut self.key);
+    }
+}
+
+#[cfg(feature = "use-chacha20poly1305")]
+impl Drop for CipherChaChaPoly {
+    fn drop(&mut self) {
+        self.wipe_secrets();
+    }
+}
+
 /// Wraps `chachapoly1305`'s XChaCha20Poly1305 implementation.
 #[cfg(feature = "use-xchacha20poly1305")]
 #[derive(Default)]
 struct CipherXChaChaPoly {
     key: [u8; CIPHERKEYLEN],
+}
+
+#[cfg(feature = "use-xchacha20poly1305")]
+impl CipherXChaChaPoly {
+    /// Overwrite the secret key with zeroes. Called on drop.
+    fn wipe_secrets(&mut self) {
+        crate::utils::wipe(&mut self.key);
+    }
+}
+
+#[cfg(feature = "use-xchacha20poly1305")]
+impl Drop for CipherXChaChaPoly {
+    fn drop(&mut self) {
+        self.wipe_secrets();
+    }
 }
 
 /// Wraps `RustCrypto`'s SHA-256 implementation.
@@ -236,16 +311,16 @@ impl Dh for Dh25519 {
     }
 
     fn set(&mut self, privkey: &[u8]) {
-        let mut bytes = [0_u8; CIPHERKEYLEN];
+        let mut bytes = crate::utils::Zeroizing::new([0_u8; CIPHERKEYLEN]);
         copy_slices!(privkey, bytes);
-        self.privkey = bytes;
+        self.privkey = *bytes;
         self.derive_pubkey();
     }
 
     fn generate(&mut self, rng: &mut dyn Random) -> Result<(), Error> {
-        let mut bytes = [0_u8; CIPHERKEYLEN];
-        rng.try_fill_bytes(&mut bytes)?;
-        self.privkey = bytes;
+        let mut bytes = crate::utils::Zeroizing::new([0_u8; CIPHERKEYLEN]);
+        rng.try_fill_bytes(&mut bytes[..])?;
+        self.privkey = *bytes;
         self.derive_pubkey();
         Ok(())
     }
@@ -262,7 +337,8 @@ impl Dh for Dh25519 {
         let mut pubkey_owned = [0_u8; CIPHERKEYLEN];
         assert!(pubkey.len() >= 32, "invalid public key length passed into dh function");
         copy_slices!(&pubkey[..32], pubkey_owned);
-        let result = MontgomeryPoint(pubkey_owned).mul_clamped(self.privkey).to_bytes();
+        let point = MontgomeryPoint(pubkey_owned).mul_clamped(self.privkey);
+        let result = crate::utils::Zeroizing::new(point.to_bytes());
         copy_slices!(result, out);
         Ok(())
     }
@@ -297,16 +373,16 @@ impl Dh for P256 {
     }
 
     fn set(&mut self, privkey: &[u8]) {
-        let mut bytes = [0_u8; 32];
+        let mut bytes = crate::utils::Zeroizing::new([0_u8; 32]);
         copy_slices!(privkey, bytes);
-        self.privkey = bytes;
+        self.privkey = *bytes;
         self.derive_pubkey();
     }
 
     fn generate(&mut self, rng: &mut dyn Random) -> Result<(), Error> {
-        let mut bytes = [0_u8; 32];
-        rng.try_fill_bytes(&mut bytes)?;
-        self.privkey = bytes;
+        let mut bytes = crate::utils::Zeroizing::new([0_u8; 32]);
+        rng.try_fill_bytes(&mut bytes[..])?;
+        self.privkey = *bytes;
         self.derive_pubkey();
         Ok(())
     }
@@ -712,6 +788,66 @@ mod tests {
 
     #[cfg(not(feature = "std"))]
     use alloc::vec::Vec;
+
+    /// Each default-resolver primitive must wipe its secret key in `wipe_secrets()`, which
+    /// is what its `Drop` impl calls. Reading memory after a real drop needs `unsafe`, which
+    /// this crate forbids; `tests/zeroize.rs` covers that from outside the crate.
+    #[cfg(feature = "zeroize")]
+    mod wipe_secrets {
+        use super::*;
+
+        const SECRET: [u8; 32] = [0x5A; 32];
+
+        #[cfg(feature = "use-curve25519")]
+        #[test]
+        fn dh25519() {
+            let mut dh = Dh25519::default();
+            dh.set(&SECRET);
+            assert_eq!(dh.privkey, SECRET);
+            dh.wipe_secrets();
+            assert_eq!(dh.privkey, [0; 32]);
+        }
+
+        #[cfg(feature = "p256")]
+        #[test]
+        fn p256() {
+            let mut dh = P256::default();
+            dh.set(&SECRET);
+            assert_eq!(dh.privkey, SECRET);
+            dh.wipe_secrets();
+            assert_eq!(dh.privkey, [0; 32]);
+        }
+
+        #[cfg(feature = "use-aes-gcm")]
+        #[test]
+        fn aes_gcm() {
+            let mut cipher = CipherAesGcm::default();
+            cipher.set(&SECRET);
+            assert_eq!(cipher.key, SECRET);
+            cipher.wipe_secrets();
+            assert_eq!(cipher.key, [0; CIPHERKEYLEN]);
+        }
+
+        #[cfg(feature = "use-chacha20poly1305")]
+        #[test]
+        fn chachapoly() {
+            let mut cipher = CipherChaChaPoly::default();
+            cipher.set(&SECRET);
+            assert_eq!(cipher.key, SECRET);
+            cipher.wipe_secrets();
+            assert_eq!(cipher.key, [0; CIPHERKEYLEN]);
+        }
+
+        #[cfg(feature = "use-xchacha20poly1305")]
+        #[test]
+        fn xchachapoly() {
+            let mut cipher = CipherXChaChaPoly::default();
+            cipher.set(&SECRET);
+            assert_eq!(cipher.key, SECRET);
+            cipher.wipe_secrets();
+            assert_eq!(cipher.key, [0; CIPHERKEYLEN]);
+        }
+    }
 
     #[test]
     #[cfg(feature = "use-sha2")]

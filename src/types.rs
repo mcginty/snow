@@ -3,6 +3,7 @@
 use crate::{
     Error,
     constants::{CIPHERKEYLEN, MAXBLOCKLEN, MAXHASHLEN, TAGLEN},
+    utils::Zeroizing,
 };
 
 /// CSPRNG operations
@@ -15,6 +16,9 @@ pub trait Random: Send + Sync {
 }
 
 /// Diffie-Hellman operations
+///
+/// Implementations that hold secrets should wipe them on drop (e.g. with `zeroize`); Snow can't
+/// do that for you through the trait object.
 pub trait Dh: Send + Sync {
     /// The string that the Noise spec defines for the primitive
     fn name(&self) -> &'static str;
@@ -53,6 +57,9 @@ pub trait Dh: Send + Sync {
 }
 
 /// Cipher operations
+///
+/// Implementations that hold secrets should wipe them on drop (e.g. with `zeroize`); Snow can't
+/// do that for you through the trait object.
 pub trait Cipher: Send + Sync {
     /// The string that the Noise spec defines for the primitive
     fn name(&self) -> &'static str;
@@ -78,12 +85,12 @@ pub trait Cipher: Send + Sync {
     /// Rekey according to Section 4.2 of the Noise Specification, with a default
     /// implementation guaranteed to be secure for all ciphers.
     fn rekey(&mut self) {
-        let mut ciphertext = [0; CIPHERKEYLEN + TAGLEN];
-        let ciphertext_len = self.encrypt(u64::MAX, &[], &[0; CIPHERKEYLEN], &mut ciphertext);
+        let mut ciphertext = Zeroizing::new([0; CIPHERKEYLEN + TAGLEN]);
+        let ciphertext_len = self.encrypt(u64::MAX, &[], &[0; CIPHERKEYLEN], &mut ciphertext[..]);
         assert_eq!(ciphertext_len, ciphertext.len(), "unexpected ciphertext length for rekey");
 
         // TODO(mcginty): use `split_array_ref` once stable to avoid memory inefficiency
-        let mut key = [0_u8; CIPHERKEYLEN];
+        let mut key = Zeroizing::new([0_u8; CIPHERKEYLEN]);
         key.copy_from_slice(&ciphertext[..CIPHERKEYLEN]);
 
         self.set(&key);
@@ -91,6 +98,9 @@ pub trait Cipher: Send + Sync {
 }
 
 /// Hashing operations
+///
+/// Implementations that hold secrets should wipe them on drop (e.g. with `zeroize`); Snow can't
+/// do that for you through the trait object.
 pub trait Hash: Send + Sync {
     /// The string that the Noise spec defines for the primitive
     fn name(&self) -> &'static str;
@@ -117,8 +127,8 @@ pub trait Hash: Send + Sync {
         assert!(key.len() <= self.block_len(), "unexpectedly large key length for hmac");
         let block_len = self.block_len();
         let hash_len = self.hash_len();
-        let mut ipad = [0x36_u8; MAXBLOCKLEN];
-        let mut opad = [0x5c_u8; MAXBLOCKLEN];
+        let mut ipad = Zeroizing::new([0x36_u8; MAXBLOCKLEN]);
+        let mut opad = Zeroizing::new([0x5c_u8; MAXBLOCKLEN]);
         for count in 0..key.len() {
             ipad[count] ^= key[count];
             opad[count] ^= key[count];
@@ -126,8 +136,8 @@ pub trait Hash: Send + Sync {
         self.reset();
         self.input(&ipad[..block_len]);
         self.input(data);
-        let mut inner_output = [0_u8; MAXHASHLEN];
-        self.result(&mut inner_output);
+        let mut inner_output = Zeroizing::new([0_u8; MAXHASHLEN]);
+        self.result(&mut inner_output[..]);
         self.reset();
         self.input(&opad[..block_len]);
         self.input(&inner_output[..hash_len]);
@@ -147,25 +157,25 @@ pub trait Hash: Send + Sync {
         out3: &mut [u8],
     ) {
         let hash_len = self.hash_len();
-        let mut temp_key = [0_u8; MAXHASHLEN];
-        self.hmac(chaining_key, input_key_material, &mut temp_key);
-        self.hmac(&temp_key, &[1_u8], out1);
+        let mut temp_key = Zeroizing::new([0_u8; MAXHASHLEN]);
+        self.hmac(chaining_key, input_key_material, &mut temp_key[..]);
+        self.hmac(&temp_key[..], &[1_u8], out1);
         if outputs == 1 {
             return;
         }
 
-        let mut in2 = [0_u8; MAXHASHLEN + 1];
-        copy_slices!(out1[0..hash_len], &mut in2);
+        let mut in2 = Zeroizing::new([0_u8; MAXHASHLEN + 1]);
+        copy_slices!(out1[0..hash_len], &mut in2[..]);
         in2[hash_len] = 2;
-        self.hmac(&temp_key, &in2[..=hash_len], out2);
+        self.hmac(&temp_key[..], &in2[..=hash_len], out2);
         if outputs == 2 {
             return;
         }
 
-        let mut in3 = [0_u8; MAXHASHLEN + 1];
-        copy_slices!(out2[0..hash_len], &mut in3);
+        let mut in3 = Zeroizing::new([0_u8; MAXHASHLEN + 1]);
+        copy_slices!(out2[0..hash_len], &mut in3[..]);
         in3[hash_len] = 3;
-        self.hmac(&temp_key, &in3[..=hash_len], out3);
+        self.hmac(&temp_key[..], &in3[..=hash_len], out3);
     }
 }
 
@@ -178,6 +188,9 @@ pub(crate) trait Checkpoint<C> {
 }
 
 /// Kem operations.
+///
+/// Implementations that hold secrets should wipe them on drop (e.g. with `zeroize`); Snow can't
+/// do that for you through the trait object.
 #[cfg(feature = "hfs")]
 pub trait Kem: Send + Sync {
     /// The string that the Noise spec defines for the primitive.

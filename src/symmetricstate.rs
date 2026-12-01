@@ -6,9 +6,11 @@ use crate::{
     constants::{CIPHERKEYLEN, MAXHASHLEN},
     error::Error,
     types::{Checkpoint, Hash},
+    utils::{Zeroizing, wipe},
 };
 
-#[derive(Copy, Clone)]
+// Not `Copy`: it holds key material and wipes itself on drop.
+#[derive(Clone)]
 pub(crate) struct SymmetricStateData {
     h: [u8; MAXHASHLEN],
     ck: [u8; MAXHASHLEN],
@@ -16,6 +18,21 @@ pub(crate) struct SymmetricStateData {
     // TODO(mcginty): not ideal to store an extra copy of the key, but necessary for checkpointing.
     // Re-evaluate upon a larger API re-work.
     cipher_key: [u8; CIPHERKEYLEN],
+}
+
+impl SymmetricStateData {
+    /// Overwrite all key material with zeroes. Called on drop.
+    fn wipe_secrets(&mut self) {
+        wipe(&mut self.h);
+        wipe(&mut self.ck);
+        wipe(&mut self.cipher_key);
+    }
+}
+
+impl Drop for SymmetricStateData {
+    fn drop(&mut self) {
+        self.wipe_secrets();
+    }
 }
 
 pub(crate) struct SymmetricStateCheckpoint {
@@ -59,23 +76,21 @@ impl SymmetricState {
 
     pub fn mix_key(&mut self, data: &[u8]) {
         let hash_len = self.hasher.hash_len();
-        let mut hkdf_output = ([0_u8; MAXHASHLEN], [0_u8; MAXHASHLEN]);
+        let mut ck = Zeroizing::new([0_u8; MAXHASHLEN]);
+        let mut temp_k = Zeroizing::new([0_u8; MAXHASHLEN]);
         self.hasher.hkdf(
             &self.inner.ck[..hash_len],
             data,
             2,
-            &mut hkdf_output.0,
-            &mut hkdf_output.1,
+            &mut ck[..],
+            &mut temp_k[..],
             &mut [],
         );
 
-        // TODO(mcginty): use `split_array_ref` once stable to avoid memory inefficiency
-        let mut cipher_key = [0_u8; CIPHERKEYLEN];
-        cipher_key.copy_from_slice(&hkdf_output.1[..CIPHERKEYLEN]);
-
-        self.inner.ck = hkdf_output.0;
-        self.cipherstate.set(&cipher_key, 0);
-        self.inner.cipher_key = cipher_key;
+        // Write straight into the long-lived state, so there's no extra copy of the key to wipe.
+        self.inner.ck.copy_from_slice(&ck[..]);
+        self.inner.cipher_key.copy_from_slice(&temp_k[..CIPHERKEYLEN]);
+        self.cipherstate.set(&self.inner.cipher_key, 0);
         self.inner.has_key = true;
     }
 
@@ -89,23 +104,22 @@ impl SymmetricState {
 
     pub fn mix_key_and_hash(&mut self, data: &[u8]) {
         let hash_len = self.hasher.hash_len();
-        let mut hkdf_output = ([0_u8; MAXHASHLEN], [0_u8; MAXHASHLEN], [0_u8; MAXHASHLEN]);
+        let mut ck = Zeroizing::new([0_u8; MAXHASHLEN]);
+        let mut temp_h = Zeroizing::new([0_u8; MAXHASHLEN]);
+        let mut temp_k = Zeroizing::new([0_u8; MAXHASHLEN]);
         self.hasher.hkdf(
             &self.inner.ck[..hash_len],
             data,
             3,
-            &mut hkdf_output.0,
-            &mut hkdf_output.1,
-            &mut hkdf_output.2,
+            &mut ck[..],
+            &mut temp_h[..],
+            &mut temp_k[..],
         );
-        self.inner.ck = hkdf_output.0;
-        self.mix_hash(&hkdf_output.1[..hash_len]);
+        self.inner.ck.copy_from_slice(&ck[..]);
+        self.mix_hash(&temp_h[..hash_len]);
 
-        // TODO(mcginty): use `split_array_ref` once stable to avoid memory inefficiency
-        let mut cipher_key = [0_u8; CIPHERKEYLEN];
-        cipher_key.copy_from_slice(&hkdf_output.2[..CIPHERKEYLEN]);
-        self.cipherstate.set(&cipher_key, 0);
-        self.inner.cipher_key = cipher_key;
+        self.inner.cipher_key.copy_from_slice(&temp_k[..CIPHERKEYLEN]);
+        self.cipherstate.set(&self.inner.cipher_key, 0);
         self.inner.has_key = true;
     }
 
@@ -149,15 +163,15 @@ impl SymmetricState {
     }
 
     pub fn split(&mut self, child1: &mut CipherState, child2: &mut CipherState) {
-        let mut hkdf_output = ([0_u8; MAXHASHLEN], [0_u8; MAXHASHLEN]);
-        self.split_raw(&mut hkdf_output.0, &mut hkdf_output.1);
+        let mut temp_k1 = Zeroizing::new([0_u8; MAXHASHLEN]);
+        let mut temp_k2 = Zeroizing::new([0_u8; MAXHASHLEN]);
+        self.split_raw(&mut temp_k1[..], &mut temp_k2[..]);
 
-        // TODO(mcginty): use `split_array_ref` once stable to avoid memory inefficiency
-        let mut cipher_keys = ([0_u8; CIPHERKEYLEN], [0_u8; CIPHERKEYLEN]);
-        cipher_keys.0.copy_from_slice(&hkdf_output.0[..CIPHERKEYLEN]);
-        cipher_keys.1.copy_from_slice(&hkdf_output.1[..CIPHERKEYLEN]);
-        child1.set(&cipher_keys.0, 0);
-        child2.set(&cipher_keys.1, 0);
+        let mut cipher_key = Zeroizing::new([0_u8; CIPHERKEYLEN]);
+        cipher_key.copy_from_slice(&temp_k1[..CIPHERKEYLEN]);
+        child1.set(&cipher_key, 0);
+        cipher_key.copy_from_slice(&temp_k2[..CIPHERKEYLEN]);
+        child2.set(&cipher_key, 0);
     }
 
     pub fn split_raw(&mut self, out1: &mut [u8], out2: &mut [u8]) {
@@ -173,13 +187,33 @@ impl SymmetricState {
 
 impl Checkpoint<SymmetricStateCheckpoint> for SymmetricState {
     fn checkpoint(&self) -> SymmetricStateCheckpoint {
-        SymmetricStateCheckpoint { inner: self.inner, cipher_n: self.cipherstate.nonce() }
+        SymmetricStateCheckpoint { inner: self.inner.clone(), cipher_n: self.cipherstate.nonce() }
     }
 
     fn restore(&mut self, checkpoint: SymmetricStateCheckpoint) {
+        // The old `self.inner` is dropped (and wiped) by this assignment.
         self.inner = checkpoint.inner;
-        if checkpoint.inner.has_key {
-            self.cipherstate.set(&checkpoint.inner.cipher_key, checkpoint.cipher_n);
+        if self.inner.has_key {
+            self.cipherstate.set(&self.inner.cipher_key, checkpoint.cipher_n);
         }
+    }
+}
+
+#[cfg(all(test, feature = "zeroize"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wipe_secrets_clears_every_secret_field() {
+        let mut data = SymmetricStateData {
+            h: [0xA1; MAXHASHLEN],
+            ck: [0xB2; MAXHASHLEN],
+            has_key: true,
+            cipher_key: [0xC3; CIPHERKEYLEN],
+        };
+        data.wipe_secrets();
+        assert_eq!(data.h, [0; MAXHASHLEN]);
+        assert_eq!(data.ck, [0; MAXHASHLEN]);
+        assert_eq!(data.cipher_key, [0; CIPHERKEYLEN]);
     }
 }

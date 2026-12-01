@@ -15,6 +15,9 @@ use ring::{
 
 /// A resolver that chooses [ring](https://github.com/briansmith/ring)-backed
 /// primitives when available.
+///
+/// Note: `ring` doesn't wipe its key material on drop, so the `zeroize` feature doesn't cover
+/// cipher keys held by these primitives.
 #[allow(clippy::module_name_repetitions)]
 #[derive(Default)]
 pub struct RingResolver;

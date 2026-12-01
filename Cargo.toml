@@ -23,7 +23,7 @@ exclude = ["hfuzz"]
 # If default features are disabled and default-resolver is used, required crypto primitives
 # must be enabled individually.
 [features]
-default = ["default-resolver", "default-resolver-crypto", "std"]
+default = ["default-resolver", "default-resolver-crypto", "std", "zeroize"]
 default-resolver = []
 default-resolver-crypto = [
     "use-aes-gcm",
@@ -58,6 +58,15 @@ std = [
     "p256?/std",
     "sha2?/alloc",
 ]
+zeroize = [
+    "dep:zeroize",
+    "aes-gcm?/zeroize",
+    "chacha20poly1305?/zeroize",
+    "sha2?/zeroize",
+    "blake2?/zeroize",
+    "blake3?/zeroize",
+    "curve25519-dalek?/zeroize",
+]
 
 # Crypto primitives for default-resolver.
 use-curve25519 = ["curve25519-dalek", "default-resolver"]
@@ -81,6 +90,7 @@ travis-ci = { repository = "mcginty/snow", branch = "master" }
 
 [dependencies]
 subtle = { version = "2.4", default-features = false }
+zeroize = { version = "1.9.2", optional = true }
 
 # default crypto provider
 getrandom = { version = "0.4", optional = true }
@@ -123,7 +133,9 @@ no-default-features = false
 workspace = true
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# `deny` rather than `forbid` so the `tests/zeroize.rs` allocator can opt out.
+# The library itself still has `#![forbid(unsafe_code)]` in `src/lib.rs`.
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 unseparated_literal_suffix = "warn"

@@ -14,7 +14,7 @@ use crate::{
     symmetricstate::SymmetricState,
     transportstate::TransportState,
     types::{Checkpoint, Dh, Hash, Random},
-    utils::Toggle,
+    utils::{Toggle, Zeroizing},
 };
 #[cfg(not(feature = "std"))]
 use alloc::boxed::Box;
@@ -40,7 +40,7 @@ pub struct HandshakeState {
     pub(crate) re: Toggle<[u8; MAXDHLEN]>,
     pub(crate) initiator: bool,
     pub(crate) params: NoiseParams,
-    pub(crate) psks: [Option<[u8; PSKLEN]>; 10],
+    pub(crate) psks: Zeroizing<[Option<[u8; PSKLEN]>; 10]>,
     #[cfg(feature = "hfs")]
     pub(crate) kem: Option<Box<dyn Kem>>,
     #[cfg(feature = "hfs")]
@@ -71,7 +71,7 @@ impl HandshakeState {
         re: Toggle<[u8; MAXDHLEN]>,
         initiator: bool,
         params: NoiseParams,
-        psks: &[Option<[u8; PSKLEN]>; 10],
+        psks: Zeroizing<[Option<[u8; PSKLEN]>; 10]>,
         prologue: &[u8],
         cipherstates: CipherStates,
     ) -> Result<HandshakeState, Error> {
@@ -151,7 +151,7 @@ impl HandshakeState {
             re,
             initiator,
             params,
-            psks: *psks,
+            psks,
             #[cfg(feature = "hfs")]
             kem: None,
             #[cfg(feature = "hfs")]
@@ -175,8 +175,7 @@ impl HandshakeState {
         self.kem = Some(kem);
     }
 
-    fn dh(&self, token: DhToken) -> Result<[u8; MAXDHLEN], Error> {
-        let mut dh_out = [0_u8; MAXDHLEN];
+    fn dh(&self, token: DhToken, out: &mut [u8; MAXDHLEN]) -> Result<(), Error> {
         let (dh, key) = match (token, self.is_initiator()) {
             (DhToken::Ee, _) => (&self.e, &self.re),
             (DhToken::Ss, _) => (&self.s, &self.rs),
@@ -186,8 +185,7 @@ impl HandshakeState {
         if !(dh.is_on() && key.is_on()) {
             return Err(StateProblem::MissingKeyMaterial.into());
         }
-        dh.dh(&**key, &mut dh_out)?;
-        Ok(dh_out)
+        dh.dh(&**key, out)
     }
 
     /// This method will return `true` if the *previous* write payload was encrypted.
@@ -275,15 +273,16 @@ impl HandshakeState {
                         .encrypt_and_mix_hash(self.s.pubkey(), &mut message[byte_index..])?;
                 },
                 Token::Psk(n) => match self.psks[usize::from(n)] {
-                    Some(psk) => {
-                        self.symmetricstate.mix_key_and_hash(&psk);
+                    Some(ref psk) => {
+                        self.symmetricstate.mix_key_and_hash(psk);
                     },
                     None => {
                         return Err(StateProblem::MissingPsk.into());
                     },
                 },
                 Token::Dh(t) => {
-                    let dh_out = self.dh(t)?;
+                    let mut dh_out = Zeroizing::new([0_u8; MAXDHLEN]);
+                    self.dh(t, &mut dh_out)?;
                     self.symmetricstate.mix_key(&dh_out[..self.dh_len()]);
                 },
                 #[cfg(feature = "hfs")]
@@ -302,7 +301,7 @@ impl HandshakeState {
                 #[cfg(feature = "hfs")]
                 Token::Ekem1 => {
                     let kem = self.kem.as_mut().unwrap();
-                    let mut kem_output_buf = [0; MAXKEMSSLEN];
+                    let mut kem_output_buf = Zeroizing::new([0; MAXKEMSSLEN]);
                     let mut ciphertext_buf = [0; MAXKEMCTLEN];
 
                     let tag_len = if self.symmetricstate.has_key() { TAGLEN } else { 0 };
@@ -410,15 +409,16 @@ impl HandshakeState {
                     self.rs.enable();
                 },
                 Token::Psk(n) => match self.psks[usize::from(n)] {
-                    Some(psk) => {
-                        self.symmetricstate.mix_key_and_hash(&psk);
+                    Some(ref psk) => {
+                        self.symmetricstate.mix_key_and_hash(psk);
                     },
                     None => {
                         return Err(StateProblem::MissingPsk.into());
                     },
                 },
                 Token::Dh(t) => {
-                    let dh_out = self.dh(t)?;
+                    let mut dh_out = Zeroizing::new([0_u8; MAXDHLEN]);
+                    self.dh(t, &mut dh_out)?;
                     self.symmetricstate.mix_key(&dh_out[..self.dh_len()]);
                 },
                 #[cfg(feature = "hfs")]
@@ -446,7 +446,7 @@ impl HandshakeState {
                     let mut ciphertext_buf = [0; MAXKEMCTLEN];
                     let ciphertext = &mut ciphertext_buf[..kem.ciphertext_len()];
                     self.symmetricstate.decrypt_and_mix_hash(&ptr[..read_len], ciphertext)?;
-                    let mut kem_output_buf = [0; MAXKEMSSLEN];
+                    let mut kem_output_buf = Zeroizing::new([0; MAXKEMSSLEN]);
                     let kem_output = &mut kem_output_buf[..kem.shared_secret_len()];
                     kem.decapsulate(ciphertext, kem_output)?;
                     self.symmetricstate.mix_key(&kem_output[..kem.shared_secret_len()]);
@@ -475,9 +475,8 @@ impl HandshakeState {
             return Err(Error::Input);
         }
 
-        let mut new_psk = [0_u8; PSKLEN];
-        new_psk.copy_from_slice(key);
-        self.psks[location] = Some(new_psk);
+        // Write in place so the new key never exists in a temporary outside `self.psks`.
+        self.psks[location].insert([0_u8; PSKLEN]).copy_from_slice(key);
 
         Ok(())
     }
@@ -523,13 +522,17 @@ impl HandshakeState {
     ///
     /// This returns raw key material so it should be used with care. The "risky-raw-split"
     /// feature has to be enabled to use this function.
+    ///
+    /// The returned keys are plain arrays: snow can't wipe them, so wiping them when you're done
+    /// with them (e.g. with `zeroize`) is up to the caller.
     #[cfg(feature = "risky-raw-split")]
     pub fn dangerously_get_raw_split(&mut self) -> ([u8; CIPHERKEYLEN], [u8; CIPHERKEYLEN]) {
-        let mut output = ([0_u8; MAXHASHLEN], [0_u8; MAXHASHLEN]);
-        self.symmetricstate.split_raw(&mut output.0, &mut output.1);
+        let mut output1 = Zeroizing::new([0_u8; MAXHASHLEN]);
+        let mut output2 = Zeroizing::new([0_u8; MAXHASHLEN]);
+        self.symmetricstate.split_raw(&mut output1[..], &mut output2[..]);
         let mut keys = ([0_u8; CIPHERKEYLEN], [0_u8; CIPHERKEYLEN]);
-        keys.0.copy_from_slice(&output.0[..CIPHERKEYLEN]);
-        keys.1.copy_from_slice(&output.1[..CIPHERKEYLEN]);
+        keys.0.copy_from_slice(&output1[..CIPHERKEYLEN]);
+        keys.1.copy_from_slice(&output2[..CIPHERKEYLEN]);
         keys
     }
 
