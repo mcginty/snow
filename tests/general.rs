@@ -861,6 +861,23 @@ fn test_checkpointing_restores_cipher_state_after_failed_write() -> TestResult {
 }
 
 #[test]
+fn test_write_message_encrypted_static_without_room_for_tag() -> TestResult {
+    let (mut h_i, mut h_r) = handshake_pair_until("Noise_XX_25519_ChaChaPoly_SHA256", 2)?;
+    let (mut msg, mut payload) = ([0_u8; 1024], [0_u8; 1024]);
+
+    let mut too_small = [0_u8; 32 + 16 - 1];
+    assert!(matches!(h_i.write_message(&[], &mut too_small), Err(Error::Input)));
+
+    let len = h_i.write_message(b"payload", &mut msg)?;
+    let len = h_r
+        .read_message(&msg[..len], &mut payload)
+        .expect("message written after a failed write should be readable");
+    assert_eq!(&payload[..len], b"payload");
+
+    assert_transport_works(h_i, h_r)
+}
+
+#[test]
 fn test_get_remote_static() -> TestResult {
     let params: NoiseParams = "Noise_XX_25519_ChaChaPoly_SHA256".parse()?;
     let mut h_i =
