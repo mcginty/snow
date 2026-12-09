@@ -94,17 +94,6 @@ pub(crate) enum Token {
     S,
     Dh(DhToken),
     Psk(u8),
-    #[cfg(feature = "hfs")]
-    E1,
-    #[cfg(feature = "hfs")]
-    Ekem1,
-}
-
-#[cfg(feature = "hfs")]
-impl Token {
-    fn is_dh(self) -> bool {
-        matches!(self, Dh(_))
-    }
 }
 
 // See the documentation in the macro above.
@@ -167,9 +156,6 @@ pub enum HandshakeModifier {
     /// Modify the base pattern to its "fallback" form
     Fallback,
 
-    #[cfg(feature = "hfs")]
-    /// Modify the base pattern to use Hybrid-Forward-Secrecy
-    Hfs,
 }
 
 impl FromStr for HandshakeModifier {
@@ -181,8 +167,6 @@ impl FromStr for HandshakeModifier {
                 Ok(HandshakeModifier::Psk(s[3..].parse().map_err(|_| PatternProblem::InvalidPsk)?))
             },
             "fallback" => Ok(HandshakeModifier::Fallback),
-            #[cfg(feature = "hfs")]
-            "hfs" => Ok(HandshakeModifier::Hfs),
             _ => Err(PatternProblem::UnsupportedModifier.into()),
         }
     }
@@ -245,13 +229,6 @@ impl HandshakeChoice {
         self.modifiers.list.contains(&HandshakeModifier::Fallback)
     }
 
-    /// Whether the handshake choice includes the hfs modifier.
-    #[cfg(feature = "hfs")]
-    #[must_use]
-    pub fn is_hfs(&self) -> bool {
-        self.modifiers.list.contains(&HandshakeModifier::Hfs)
-    }
-
     /// Parse and split a base `HandshakePattern` from its optional modifiers
     fn parse_pattern_and_modifier(s: &str) -> Result<(HandshakePattern, &str), Error> {
         for i in (1..=4).rev() {
@@ -302,10 +279,6 @@ impl<'a> TryFrom<&'a HandshakeChoice> for HandshakeTokens {
     #[allow(clippy::cognitive_complexity)]
     #[allow(clippy::too_many_lines)]
     fn try_from(handshake: &'a HandshakeChoice) -> Result<Self, Self::Error> {
-        // Hfs cannot be combined with one-way handshake patterns
-        #[cfg(feature = "hfs")]
-        check_hfs_and_oneway_conflict(handshake)?;
-
         #[rustfmt::skip]
         let mut patterns: Patterns = match handshake.pattern {
             N  => (
@@ -503,9 +476,9 @@ impl<'a> TryFrom<&'a HandshakeChoice> for HandshakeTokens {
         for modifier in &handshake.modifiers.list {
             match modifier {
                 HandshakeModifier::Psk(n) => apply_psk_modifier(&mut patterns, *n)?,
-                #[cfg(feature = "hfs")]
-                HandshakeModifier::Hfs => apply_hfs_modifier(&mut patterns),
-                _ => return Err(PatternProblem::UnsupportedModifier.into()),
+                HandshakeModifier::Fallback => {
+                    return Err(PatternProblem::UnsupportedModifier.into());
+                },
             }
         }
 
@@ -514,19 +487,6 @@ impl<'a> TryFrom<&'a HandshakeChoice> for HandshakeTokens {
             premsg_pattern_r: patterns.1,
             msg_patterns: patterns.2,
         })
-    }
-}
-
-#[cfg(feature = "hfs")]
-/// Check that this handshake is not HFS *and* one-way.
-///
-/// Usage of HFS in conjuction with a oneway pattern is invalid. This function returns an error
-/// if `handshake` is invalid because of this. Otherwise it will return `()`.
-fn check_hfs_and_oneway_conflict(handshake: &HandshakeChoice) -> Result<(), Error> {
-    if handshake.is_hfs() && handshake.pattern.is_oneway() {
-        Err(PatternProblem::UnsupportedModifier.into())
-    } else {
-        Ok(())
     }
 }
 
@@ -542,52 +502,4 @@ fn apply_psk_modifier(patterns: &mut Patterns, n: u8) -> Result<(), Error> {
         tokens.push(Token::Psk(n));
     }
     Ok(())
-}
-
-#[cfg(feature = "hfs")]
-fn apply_hfs_modifier(patterns: &mut Patterns) {
-    // From the HFS spec, Section 5:
-    //
-    //     Add an "e1" token directly following the first occurence of "e",
-    //     unless there is a DH operation in this same message, in which case
-    //     the "hfs" [should be "e1"?] token is placed directly after this DH
-    //     (so that the public key will be encrypted).
-    //
-    //     The "hfs" modifier also adds an "ekem1" token directly following the
-    //     first occurrence of "ee".
-
-    // Add the e1 token
-    let mut e1_insert_idx = None;
-    for msg in &mut patterns.2 {
-        if let Some(e_idx) = msg.iter().position(|x| *x == Token::E) {
-            if let Some(dh_idx) = msg.iter().copied().position(Token::is_dh) {
-                e1_insert_idx = Some(dh_idx + 1);
-            } else {
-                e1_insert_idx = Some(e_idx + 1);
-            }
-        }
-        if let Some(idx) = e1_insert_idx {
-            msg.insert(idx, Token::E1);
-            break;
-        }
-    }
-
-    // Add the ekem1 token
-    let mut ekem1_insert_idx = None;
-    for msg in &mut patterns.2 {
-        if let Some(ee_idx) = msg.iter().position(|x| *x == Token::Dh(Ee)) {
-            ekem1_insert_idx = Some(ee_idx + 1);
-        }
-        if let Some(idx) = ekem1_insert_idx {
-            msg.insert(idx, Token::Ekem1);
-            break;
-        }
-    }
-
-    // This should not be possible, because the caller verified that the
-    // HandshakePattern is not one-way.
-    assert!(
-        !(e1_insert_idx.is_some() ^ ekem1_insert_idx.is_some()),
-        "handshake messages contain one of the ['e1', 'ekem1'] tokens, but not the other",
-    );
 }

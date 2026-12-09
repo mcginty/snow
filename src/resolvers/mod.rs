@@ -10,10 +10,6 @@ mod default;
 #[cfg(feature = "ring-resolver")]
 mod ring;
 
-#[cfg(feature = "hfs")]
-use crate::params::KemChoice;
-#[cfg(feature = "hfs")]
-use crate::types::Kem;
 use crate::{
     params::{CipherChoice, DHChoice, HashChoice},
     types::{Cipher, Dh, Hash, Random},
@@ -40,12 +36,6 @@ pub trait CryptoResolver {
 
     /// Provide an implementation of the Cipher trait for the given `CipherChoice` or None if unavailable.
     fn resolve_cipher(&self, choice: &CipherChoice) -> Option<Box<dyn Cipher>>;
-
-    /// Provide an implementation of the Kem trait for the given KemChoice or None if unavailable
-    #[cfg(feature = "hfs")]
-    fn resolve_kem(&self, _choice: &KemChoice) -> Option<Box<dyn Kem>> {
-        None
-    }
 }
 
 /// A helper resolver that can opportunistically use one resolver, but
@@ -79,10 +69,5 @@ impl CryptoResolver for FallbackResolver {
 
     fn resolve_cipher(&self, choice: &CipherChoice) -> Option<Box<dyn Cipher>> {
         self.preferred.resolve_cipher(choice).or_else(|| self.fallback.resolve_cipher(choice))
-    }
-
-    #[cfg(feature = "hfs")]
-    fn resolve_kem(&self, choice: &KemChoice) -> Option<Box<dyn Kem>> {
-        self.preferred.resolve_kem(choice).or_else(|| self.fallback.resolve_kem(choice))
     }
 }

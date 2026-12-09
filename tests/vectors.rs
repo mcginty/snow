@@ -100,9 +100,6 @@ struct TestVector {
     protocol_name: String,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    hybrid: Option<String>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
     fail: Option<bool>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -448,7 +445,6 @@ fn generate_vector(params: NoiseParams) -> TestVector {
     TestVector {
         name: None,
         protocol_name: params.name,
-        hybrid: None,
         fail: None,
         fallback: None,
         fallback_pattern: None,

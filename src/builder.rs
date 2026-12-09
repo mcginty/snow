@@ -3,15 +3,13 @@ use core::fmt::Debug;
 #[cfg(not(feature = "std"))]
 use alloc::{boxed::Box, vec, vec::Vec};
 
-#[cfg(feature = "hfs")]
-use crate::params::HandshakeModifier;
 use crate::{
     cipherstate::{CipherState, CipherStates},
     constants::{MAXDHLEN, PSKLEN},
     error::{Error, InitStage, Prerequisite},
     handshakestate::HandshakeState,
     params::NoiseParams,
-    resolvers::{BoxedCryptoResolver, CryptoResolver},
+    resolvers::BoxedCryptoResolver,
     utils::Toggle,
 };
 use subtle::ConstantTimeEq;
@@ -273,7 +271,7 @@ impl<'builder> Builder<'builder> {
             }
         }
 
-        let mut hs = HandshakeState::new(
+        HandshakeState::new(
             rng,
             handshake_cipherstate,
             hash,
@@ -287,34 +285,7 @@ impl<'builder> Builder<'builder> {
             &psks,
             self.plog.unwrap_or(&[]),
             cipherstates,
-        )?;
-        Self::resolve_kem(self.resolver, &mut hs)?;
-        Ok(hs)
-    }
-
-    #[cfg(not(feature = "hfs"))]
-    #[allow(clippy::unnecessary_wraps)]
-    #[allow(clippy::needless_pass_by_value)]
-    fn resolve_kem(_: Box<dyn CryptoResolver>, _: &mut HandshakeState) -> Result<(), Error> {
-        // HFS is disabled, return nothing
-        Ok(())
-    }
-
-    #[cfg(feature = "hfs")]
-    #[allow(clippy::needless_pass_by_value)]
-    fn resolve_kem(
-        resolver: Box<dyn CryptoResolver>,
-        hs: &mut HandshakeState,
-    ) -> Result<(), Error> {
-        if hs.params.handshake.modifiers.list.contains(&HandshakeModifier::Hfs) {
-            if let Some(kem_choice) = hs.params.kem {
-                let kem = resolver.resolve_kem(&kem_choice).ok_or(InitStage::GetKemImpl)?;
-                hs.set_kem(kem);
-            } else {
-                return Err(InitStage::GetKemImpl.into());
-            }
-        }
-        Ok(())
+        )
     }
 }
 

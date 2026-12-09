@@ -13,10 +13,3 @@ pub const MAXDHLEN: usize = 65;
 // Curve448 keys are the largest in the official Noise spec.
 #[cfg(not(feature = "p256"))]
 pub const MAXDHLEN: usize = 56;
-
-#[cfg(feature = "hfs")]
-pub const MAXKEMPUBLEN: usize = 4096;
-#[cfg(feature = "hfs")]
-pub const MAXKEMCTLEN: usize = 4096;
-#[cfg(feature = "hfs")]
-pub const MAXKEMSSLEN: usize = 32;
