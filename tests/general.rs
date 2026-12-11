@@ -292,6 +292,44 @@ fn test_XXhfs_mlkem768_session() -> TestResult {
 #[test]
 #[cfg(feature = "hfs")]
 #[cfg(feature = "use-ml-kem")]
+fn test_XXhfs_mlkem1024_session() -> TestResult {
+    // XX with hybrid forward secrecy: X25519 static-key auth, ML-KEM-1024 KEM.
+    let params: NoiseParams = "Noise_XXhfs_25519+MLKEM1024_ChaChaPoly_SHA256".parse()?;
+    let mut h_i = Builder::new(params.clone())
+        .local_private_key(&get_inc_key(0))?
+        .build_initiator()?;
+    let mut h_r = Builder::new(params)
+        .local_private_key(&get_inc_key(1))?
+        .build_responder()?;
+
+    let mut buffer_msg = [0_u8; 8192];
+    let mut buffer_out = [0_u8; 8192];
+
+    // XX is a three-message handshake.
+    let len = h_i.write_message(b"", &mut buffer_msg)?;
+    h_r.read_message(&buffer_msg[..len], &mut buffer_out)?;
+    let len = h_r.write_message(b"", &mut buffer_msg)?;
+    h_i.read_message(&buffer_msg[..len], &mut buffer_out)?;
+    let len = h_i.write_message(b"", &mut buffer_msg)?;
+    h_r.read_message(&buffer_msg[..len], &mut buffer_out)?;
+
+    let mut h_i = h_i.into_transport_mode()?;
+    let mut h_r = h_r.into_transport_mode()?;
+
+    let len = h_i.write_message(b"hack the planet", &mut buffer_msg)?;
+    let len = h_r.read_message(&buffer_msg[..len], &mut buffer_out)?;
+    assert_eq!(&buffer_out[..len], b"hack the planet");
+
+    // And the reverse direction.
+    let len = h_r.write_message(b"acknowledged", &mut buffer_msg)?;
+    let len = h_i.read_message(&buffer_msg[..len], &mut buffer_out)?;
+    assert_eq!(&buffer_out[..len], b"acknowledged");
+    Ok(())
+}
+
+#[test]
+#[cfg(feature = "hfs")]
+#[cfg(feature = "use-ml-kem")]
 fn test_IKhfs_mlkem768_session() -> TestResult {
     // IK with hybrid forward secrecy: the responder's static key is known in
     // advance, so the initiator's identity goes out encrypted in message one.

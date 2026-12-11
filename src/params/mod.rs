@@ -135,6 +135,8 @@ pub enum KemChoice {
     Kyber1024,
     /// ML-KEM-768 (FIPS 203), NIST security category 3.
     MlKem768,
+    /// ML-KEM-1024 (FIPS 203), NIST security category 5.
+    MlKem1024,
 }
 
 #[cfg(feature = "hfs")]
@@ -146,6 +148,7 @@ impl FromStr for KemChoice {
         match s {
             "Kyber1024" => Ok(Kyber1024),
             "MLKEM768" => Ok(MlKem768),
+            "MLKEM1024" => Ok(MlKem1024),
             _ => Err(PatternProblem::UnsupportedKemType.into()),
         }
     }
