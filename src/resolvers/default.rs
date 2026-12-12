@@ -30,10 +30,15 @@ use chacha20poly1305::{KeyInit as _, aead::AeadInOut as _};
 use aes_gcm::{Aes256Gcm, KeyInit as _, aead::AeadInOut as _};
 
 // PQ
-#[cfg(feature = "use-pqcrypto-kyber1024")]
+#[cfg(feature = "hfs")]
 use crate::params::KemChoice;
-#[cfg(feature = "use-pqcrypto-kyber1024")]
+#[cfg(feature = "hfs")]
 use crate::types::Kem;
+#[cfg(feature = "use-ml-kem")]
+use ml_kem::{
+    Ciphertext as MlKemCiphertext, Decapsulate, Encapsulate, Kem as MlKemAlg, Key, KeyExport,
+    MlKem768, MlKem1024,
+};
 #[cfg(feature = "p256")]
 use p256::{self, Sec1Point, elliptic_curve::sec1::ToSec1Point};
 #[cfg(feature = "use-pqcrypto-kyber1024")]
@@ -126,10 +131,17 @@ impl CryptoResolver for DefaultResolver {
         }
     }
 
-    #[cfg(feature = "use-pqcrypto-kyber1024")]
+    #[cfg(feature = "hfs")]
     fn resolve_kem(&self, choice: &KemChoice) -> Option<Box<dyn Kem>> {
         match *choice {
+            #[cfg(feature = "use-pqcrypto-kyber1024")]
             KemChoice::Kyber1024 => Some(Box::new(Kyber1024::default())),
+            #[cfg(feature = "use-ml-kem")]
+            KemChoice::MlKem768 => Some(Box::new(MlKem768Kem::default())),
+            #[cfg(feature = "use-ml-kem")]
+            KemChoice::MlKem1024 => Some(Box::new(MlKem1024Kem::default())),
+            #[allow(unreachable_patterns)]
+            _ => None,
         }
     }
 }
@@ -703,6 +715,79 @@ impl Kem for Kyber1024 {
         Ok(shared_secret.as_bytes().len())
     }
 }
+
+/// ML-KEM (FIPS 203) via RustCrypto's pure-Rust `ml-kem`, one struct per parameter set.
+#[cfg(feature = "use-ml-kem")]
+macro_rules! ml_kem {
+    ($kem:ident, $alg:ty, $name:literal) => {
+        #[derive(Default)]
+        struct $kem {
+            dk: Option<ml_kem::DecapsulationKey<$alg>>,
+            pubkey: Key<ml_kem::EncapsulationKey<$alg>>,
+        }
+
+        impl Kem for $kem {
+            fn name(&self) -> &'static str {
+                $name
+            }
+
+            fn pub_len(&self) -> usize {
+                self.pubkey.len()
+            }
+
+            fn ciphertext_len(&self) -> usize {
+                MlKemCiphertext::<$alg>::default().len()
+            }
+
+            fn shared_secret_len(&self) -> usize {
+                32 // FIPS 203
+            }
+
+            fn generate(&mut self, _rng: &mut dyn Random) {
+                // System RNG, like the Kyber path; snow's `rng` is unused.
+                let (dk, ek) = <$alg>::generate_keypair();
+                self.pubkey = ek.to_bytes();
+                self.dk = Some(dk);
+            }
+
+            fn pubkey(&self) -> &[u8] {
+                &self.pubkey[..]
+            }
+
+            fn encapsulate(
+                &self,
+                pubkey: &[u8],
+                shared_secret_out: &mut [u8],
+                ciphertext_out: &mut [u8],
+            ) -> Result<(usize, usize), Error> {
+                let key = Key::<ml_kem::EncapsulationKey<$alg>>::try_from(pubkey)
+                    .map_err(|_| Error::Kem)?;
+                let ek = ml_kem::EncapsulationKey::<$alg>::new(&key).map_err(|_| Error::Kem)?;
+                let (ciphertext, shared_secret) = ek.encapsulate();
+                shared_secret_out[..shared_secret.len()].copy_from_slice(shared_secret.as_ref());
+                ciphertext_out[..ciphertext.len()].copy_from_slice(ciphertext.as_ref());
+                Ok((shared_secret.len(), ciphertext.len()))
+            }
+
+            fn decapsulate(
+                &self,
+                ciphertext: &[u8],
+                shared_secret_out: &mut [u8],
+            ) -> Result<usize, Error> {
+                let dk = self.dk.as_ref().ok_or(Error::Kem)?;
+                let ct = MlKemCiphertext::<$alg>::try_from(ciphertext).map_err(|_| Error::Kem)?;
+                let shared_secret = dk.decapsulate(&ct);
+                shared_secret_out[..shared_secret.len()].copy_from_slice(shared_secret.as_ref());
+                Ok(shared_secret.len())
+            }
+        }
+    };
+}
+
+#[cfg(feature = "use-ml-kem")]
+ml_kem!(MlKem768Kem, MlKem768, "MLKEM768");
+#[cfg(feature = "use-ml-kem")]
+ml_kem!(MlKem1024Kem, MlKem1024, "MLKEM1024");
 
 #[cfg(test)]
 #[allow(unused)]
