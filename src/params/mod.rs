@@ -133,6 +133,10 @@ impl FromStr for HashChoice {
 pub enum KemChoice {
     /// The 1024-bit Kyber variant.
     Kyber1024,
+    /// ML-KEM-768 (FIPS 203), NIST security category 3.
+    MlKem768,
+    /// ML-KEM-1024 (FIPS 203), NIST security category 5.
+    MlKem1024,
 }
 
 #[cfg(feature = "hfs")]
@@ -143,6 +147,8 @@ impl FromStr for KemChoice {
         use self::KemChoice::*;
         match s {
             "Kyber1024" => Ok(Kyber1024),
+            "MLKEM768" => Ok(MlKem768),
+            "MLKEM1024" => Ok(MlKem1024),
             _ => Err(PatternProblem::UnsupportedKemType.into()),
         }
     }
