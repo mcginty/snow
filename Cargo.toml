@@ -99,6 +99,7 @@ pqcrypto-kyber = { version = "0.8", optional = true }
 pqcrypto-traits = { version = "0.3", optional = true }
 ml-kem = { version = "0.3.2", optional = true, default-features = false, features = [
     "getrandom",
+    "zeroize",
 ] }
 
 # ring crypto provider
