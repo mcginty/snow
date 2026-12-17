@@ -34,8 +34,6 @@ use aes_gcm::{Aes256Gcm, KeyInit as _, aead::AeadInOut as _};
 use crate::params::KemChoice;
 #[cfg(feature = "use-pqcrypto-kyber1024")]
 use crate::types::Kem;
-#[cfg(feature = "p256")]
-use p256::{self, Sec1Point, elliptic_curve::sec1::ToSec1Point};
 #[cfg(feature = "use-pqcrypto-kyber1024")]
 use pqcrypto_kyber::kyber1024;
 #[cfg(feature = "use-pqcrypto-kyber1024")]
@@ -93,6 +91,8 @@ impl CryptoResolver for DefaultResolver {
             DHChoice::Curve448 => None,
             #[cfg(feature = "p256")]
             DHChoice::P256 => Some(Box::<P256>::default()),
+            #[cfg(feature = "p521")]
+            DHChoice::P521 => Some(Box::<P521>::default()),
         }
     }
 
@@ -147,7 +147,29 @@ struct Dh25519 {
 #[derive(Default)]
 struct P256 {
     privkey: [u8; 32],
-    pubkey: Sec1Point,
+    pubkey: p256::Sec1Point,
+}
+
+/// Wraps p521.
+///
+/// Public keys and DH outputs use the RFC 6090 x-coordinate-only representation
+/// (66-byte big-endian), as specified for "P521" by the
+/// [Noise MLKEM extension](https://github.com/noiseprotocol/noise_update/blob/main/NoiseMLKEM.md).
+#[cfg(feature = "p521")]
+struct P521 {
+    privkey: [u8; P521_LEN],
+    pubkey: [u8; P521_LEN],
+}
+
+/// Length of a P-521 scalar, field element, x-coordinate public key and DH output.
+#[cfg(feature = "p521")]
+const P521_LEN: usize = 66;
+
+#[cfg(feature = "p521")]
+impl Default for P521 {
+    fn default() -> Self {
+        Self { privkey: [0_u8; P521_LEN], pubkey: [0_u8; P521_LEN] }
+    }
 }
 
 /// Wraps `aes-gcm`'s AES256-GCM implementation.
@@ -271,6 +293,8 @@ impl Dh for Dh25519 {
 #[cfg(feature = "p256")]
 impl P256 {
     fn derive_pubkey(&mut self) {
+        use p256::elliptic_curve::sec1::ToSec1Point;
+
         let secret_key = p256::SecretKey::from_bytes(&self.privkey.into()).unwrap();
         let public_key = secret_key.public_key();
         let encoded_pub = public_key.to_sec1_point(false);
@@ -325,6 +349,92 @@ impl Dh for P256 {
         let public_key: p256::elliptic_curve::PublicKey<p256::NistP256> =
             p256::PublicKey::from_sec1_bytes(pubkey).or(Err(Error::Dh))?;
         let dh_output = p256::ecdh::diffie_hellman(secret_key_scalar, public_key.as_affine());
+        copy_slices!(dh_output.raw_secret_bytes(), out);
+        Ok(())
+    }
+}
+
+#[cfg(feature = "p521")]
+impl P521 {
+    fn derive_pubkey(&mut self) {
+        use p521::elliptic_curve::point::AffineCoordinates;
+
+        let secret_key = p521::SecretKey::from_bytes(&self.privkey.into()).unwrap();
+        let public_key = secret_key.public_key();
+        copy_slices!(public_key.as_affine().x(), self.pubkey);
+    }
+
+    /// Decode an x-coordinate-only public key.
+    ///
+    /// Either of the two points sharing this x-coordinate yields the same ECDH
+    /// x-coordinate, so the point is decompressed with an arbitrary (even) y.
+    /// Decompression rejects x values that are not less than the field prime or
+    /// that do not correspond to a point on the curve.
+    fn decode_pubkey(pubkey: &[u8]) -> Result<p521::PublicKey, Error> {
+        if pubkey.len() != P521_LEN {
+            return Err(Error::Dh);
+        }
+        let mut compressed = [0_u8; 1 + P521_LEN];
+        compressed[0] = 0x02;
+        compressed[1..].copy_from_slice(pubkey);
+        p521::PublicKey::from_sec1_bytes(&compressed).or(Err(Error::Dh))
+    }
+}
+
+#[cfg(feature = "p521")]
+impl Dh for P521 {
+    fn name(&self) -> &'static str {
+        "P521"
+    }
+
+    fn pub_len(&self) -> usize {
+        P521_LEN // x-coordinate only
+    }
+
+    fn priv_len(&self) -> usize {
+        P521_LEN
+    }
+
+    fn dh_len(&self) -> usize {
+        P521_LEN
+    }
+
+    fn set(&mut self, privkey: &[u8]) {
+        let mut bytes = [0_u8; P521_LEN];
+        copy_slices!(privkey, bytes);
+        self.privkey = bytes;
+        self.derive_pubkey();
+    }
+
+    fn generate(&mut self, rng: &mut dyn Random) -> Result<(), Error> {
+        // A P-521 scalar is 521 bits, so only the lowest bit of the first byte may be set.
+        // Mask the excess bits and reject the (negligibly rare) zero or out-of-range values.
+        let mut bytes = [0_u8; P521_LEN];
+        loop {
+            rng.try_fill_bytes(&mut bytes)?;
+            bytes[0] &= 0x01;
+            if p521::SecretKey::from_bytes(&bytes.into()).is_ok() {
+                break;
+            }
+        }
+        self.privkey = bytes;
+        self.derive_pubkey();
+        Ok(())
+    }
+
+    fn pubkey(&self) -> &[u8] {
+        &self.pubkey
+    }
+
+    fn privkey(&self) -> &[u8] {
+        &self.privkey
+    }
+
+    fn dh(&self, pubkey: &[u8], out: &mut [u8]) -> Result<(), Error> {
+        let secret_key = p521::SecretKey::from_bytes(&self.privkey.into()).or(Err(Error::Dh))?;
+        let secret_key_scalar = secret_key.to_nonzero_scalar();
+        let public_key = Self::decode_pubkey(pubkey)?;
+        let dh_output = p521::ecdh::diffie_hellman(secret_key_scalar, public_key.as_affine());
         copy_slices!(dh_output.raw_secret_bytes(), out);
         Ok(())
     }
@@ -848,6 +958,102 @@ mod tests {
             hex::encode(output),
             "D6840F6B42F6EDAFD13116E0E12565202FEF8E9ECE7DCE03812464D04B9442DE".to_lowercase()
         );
+    }
+
+    #[cfg(feature = "p521")]
+    const P521_KAT_A_PRIV: &str = "\
+        011bca59c5206c3b5d2bd95d5ee997be3701676680004f6c22c852d2254c5cc8\
+        0383f9aee862c324590cfae68d38611cbb39f8dbde7b1f9655370a396a9c480b\
+        28a4";
+    #[cfg(feature = "p521")]
+    const P521_KAT_A_PUB_X: &str = "\
+        01cc8107c956c50cff6ec3fd912da5e9b37a3462a297b3d829d9214b6d57c431\
+        04dbc06465c5bb601649c1755ec0bd01e5fd4e02a6e70ce264221df8b610766d\
+        20b7";
+    #[cfg(feature = "p521")]
+    const P521_KAT_B_PRIV: &str = "\
+        0195c8a65c0b3ed0f11464c940163ae35ed63ab0981937daed08e317e6f659e8\
+        0c6d85e1b52f56dd9e9af91569f255576dc94a2244ee4232c3b8a0312fafa17a\
+        b2a2";
+    #[cfg(feature = "p521")]
+    const P521_KAT_B_PUB_X: &str = "\
+        01905cdf0f537672859baf18f0e13136d802bd3ce77e455cebb0a3846f4fe4f2\
+        9e982fb8a155e9a03eca9554572c99afe1952b0165ddc12777f297145189ae5c\
+        cf85";
+    #[cfg(feature = "p521")]
+    const P521_KAT_SHARED: &str = "\
+        0177fc26eaf49ed60ac2b2500b9be9204964384737f422edda432e8716ef3f9c\
+        30d17862e258e96a3abadb40c2d4d659378fccfcf56817eab53c3925e8e27b0c\
+        e679";
+
+    #[test]
+    #[cfg(feature = "p521")]
+    fn test_p521() {
+        // Known-answer test generated with OpenSSL (`openssl pkeyutl -derive`), with public
+        // keys reduced to their x-coordinate. A's public point has an odd y and B's an even y,
+        // so both directions exercise decompression to either sign.
+        let mut a = P521::default();
+        a.set(&Vec::<u8>::from_hex(P521_KAT_A_PRIV).unwrap());
+        assert_eq!(hex::encode(a.pubkey()), P521_KAT_A_PUB_X);
+
+        let mut b = P521::default();
+        b.set(&Vec::<u8>::from_hex(P521_KAT_B_PRIV).unwrap());
+        assert_eq!(hex::encode(b.pubkey()), P521_KAT_B_PUB_X);
+
+        let mut output = [0_u8; 66];
+        a.dh(&Vec::<u8>::from_hex(P521_KAT_B_PUB_X).unwrap(), &mut output).unwrap();
+        assert_eq!(hex::encode(output), P521_KAT_SHARED);
+
+        let mut output = [0_u8; 66];
+        b.dh(&Vec::<u8>::from_hex(P521_KAT_A_PUB_X).unwrap(), &mut output).unwrap();
+        assert_eq!(hex::encode(output), P521_KAT_SHARED);
+    }
+
+    #[test]
+    #[cfg(feature = "p521")]
+    fn test_p521_rejects_invalid_pubkeys() {
+        let mut keypair = P521::default();
+        keypair.set(&Vec::<u8>::from_hex(P521_KAT_A_PRIV).unwrap());
+        let mut output = [0_u8; 66];
+
+        // x equal to the field prime p = 2^521 - 1.
+        let mut p = [0xff_u8; 66];
+        p[0] = 0x01;
+        assert!(keypair.dh(&p, &mut output).is_err(), "accepted x == p");
+
+        // x greater than the field prime.
+        let x_too_big = [0xff_u8; 66];
+        assert!(keypair.dh(&x_too_big, &mut output).is_err(), "accepted x > p");
+
+        // x = 3 gives y^2 = 27 - 9 + b, which is not a square mod p, so it is not on the curve.
+        let mut off_curve = [0_u8; 66];
+        off_curve[65] = 3;
+        assert!(keypair.dh(&off_curve, &mut output).is_err(), "accepted off-curve x");
+
+        // Wrong lengths, including the 133-byte uncompressed SEC1 encoding.
+        let sec1 = [&[0x04_u8][..], &[0_u8; 132][..]].concat();
+        for bad in [&[0_u8; 65][..], &[0_u8; 67][..], &sec1[..]] {
+            assert!(keypair.dh(bad, &mut output).is_err(), "accepted {}-byte key", bad.len());
+        }
+    }
+
+    #[test]
+    #[cfg(all(feature = "p521", feature = "use-getrandom"))]
+    fn test_p521_generate() {
+        let mut rng = OsRng;
+        for _ in 0..16 {
+            let mut a = P521::default();
+            let mut b = P521::default();
+            a.generate(&mut rng).unwrap();
+            b.generate(&mut rng).unwrap();
+            assert!(a.privkey()[0] <= 1, "scalar exceeds 521 bits");
+            assert_eq!(a.pubkey().len(), a.pub_len());
+            let mut out_a = [0_u8; 66];
+            let mut out_b = [0_u8; 66];
+            a.dh(b.pubkey(), &mut out_a).unwrap();
+            b.dh(a.pubkey(), &mut out_b).unwrap();
+            assert_eq!(out_a, out_b);
+        }
     }
 
     #[test]

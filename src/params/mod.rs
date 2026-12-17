@@ -46,6 +46,9 @@ pub enum DHChoice {
     #[cfg(feature = "p256")]
     /// The P-256 elliptic curve.
     P256,
+    #[cfg(feature = "p521")]
+    /// The P-521 elliptic curve.
+    P521,
 }
 
 impl FromStr for DHChoice {
@@ -58,6 +61,8 @@ impl FromStr for DHChoice {
             "448" => Ok(Curve448),
             #[cfg(feature = "p256")]
             "P256" => Ok(P256),
+            #[cfg(feature = "p521")]
+            "P521" => Ok(P521),
             _ => Err(PatternProblem::UnsupportedDhType.into()),
         }
     }
@@ -289,6 +294,13 @@ mod tests {
     fn test_p256() {
         let p: NoiseParams = "Noise_XX_P256_AESGCM_SHA256".parse().unwrap();
         assert_eq!(p.dh, DHChoice::P256);
+    }
+
+    #[test]
+    #[cfg(feature = "p521")]
+    fn test_p521() {
+        let p: NoiseParams = "Noise_XX_P521_AESGCM_SHA512".parse().unwrap();
+        assert_eq!(p.dh, DHChoice::P521);
     }
 
     #[test]

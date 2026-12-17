@@ -80,6 +80,7 @@
 //! |      25519               | ✔️               | ✔️                 |
 //! |        448               |                  |                    |
 //! |      P-256<sup>🏁</sup>  | ✔️               |                    |
+//! |      P-521<sup>🏁</sup>  | ✔️               |                    |
 //! |     AESGCM               | ✔️               | ✔️                 |
 //! | ChaChaPoly               | ✔️               | ✔️                 |
 //! | XChaChaPoly<sup>🏁</sup> | ✔️               |                    |
@@ -88,8 +89,8 @@
 //! |    BLAKE2s               | ✔️               |                    |
 //! |    BLAKE2b               | ✔️               |                    |
 //!
-//! 🏁 P-256 and XChaChaPoly are not in the official specification of Noise, and thus need to be enabled
-//! via the feature flags `use-p256` and `use-xchacha20poly1305`, respectively.
+//! 🏁 P-256, P-521 and XChaChaPoly are not in the official specification of Noise, and thus need to be enabled
+//! via the feature flags `use-p256`, `use-p521` and `use-xchacha20poly1305`, respectively.
 //!
 //! ## `no_std` support and feature selection
 //!
@@ -107,6 +108,7 @@
 //! | ----------: | :------------------------- | :--------------------- |
 //! | **DHs**     | Curve25519                 | `use-curve25519`       |
 //! |             | P-256<sup>:🏁:</sup>       | `use-p256`             |
+//! |             | P-521<sup>:🏁:</sup>       | `use-p521`             |
 //! | **Ciphers** | AES-GCM                    | `use-aes-gcm`          |
 //! |             | ChaChaPoly                 | `use-chacha20poly1305` |
 //! |             | XChaChaPoly<sup>:🏁:</sup> | `use-xchacha20poly1305`|
@@ -115,7 +117,7 @@
 //! |             | BLAKE2s                    | `use-blake2`           |
 //! |             | BLAKE2b                    | `use-blake2`           |
 //!
-//! 🏁 XChaChaPoly and P-256 are not in the official specification of Noise, but they are supported
+//! 🏁 XChaChaPoly, P-256 and P-521 are not in the official specification of Noise, but they are supported
 //! by Snow.
 
 #![warn(missing_docs)]
