@@ -34,8 +34,6 @@ use aes_gcm::{Aes256Gcm, KeyInit as _, aead::AeadInOut as _};
 use crate::params::KemChoice;
 #[cfg(feature = "use-pqcrypto-kyber1024")]
 use crate::types::Kem;
-#[cfg(feature = "p256")]
-use p256::{self, Sec1Point, elliptic_curve::sec1::ToSec1Point};
 #[cfg(feature = "use-pqcrypto-kyber1024")]
 use pqcrypto_kyber::kyber1024;
 #[cfg(feature = "use-pqcrypto-kyber1024")]
@@ -93,6 +91,8 @@ impl CryptoResolver for DefaultResolver {
             DHChoice::Curve448 => None,
             #[cfg(feature = "p256")]
             DHChoice::P256 => Some(Box::<P256>::default()),
+            #[cfg(feature = "p521")]
+            DHChoice::P521 => Some(Box::<P521>::default()),
         }
     }
 
@@ -147,7 +147,24 @@ struct Dh25519 {
 #[derive(Default)]
 struct P256 {
     privkey: [u8; 32],
-    pubkey: Sec1Point,
+    pubkey: p256::Sec1Point,
+}
+
+/// Wraps p521
+#[cfg(feature = "p521")]
+struct P521 {
+    privkey: [u8; P521_SCALAR_LEN],
+    pubkey: p521::Sec1Point,
+}
+
+#[cfg(feature = "p521")]
+const P521_SCALAR_LEN: usize = 66;
+
+#[cfg(feature = "p521")]
+impl Default for P521 {
+    fn default() -> Self {
+        Self { privkey: [0_u8; P521_SCALAR_LEN], pubkey: p521::Sec1Point::default() }
+    }
 }
 
 /// Wraps `aes-gcm`'s AES256-GCM implementation.
@@ -271,6 +288,8 @@ impl Dh for Dh25519 {
 #[cfg(feature = "p256")]
 impl P256 {
     fn derive_pubkey(&mut self) {
+        use p256::elliptic_curve::sec1::ToSec1Point;
+
         let secret_key = p256::SecretKey::from_bytes(&self.privkey.into()).unwrap();
         let public_key = secret_key.public_key();
         let encoded_pub = public_key.to_sec1_point(false);
@@ -325,6 +344,77 @@ impl Dh for P256 {
         let public_key: p256::elliptic_curve::PublicKey<p256::NistP256> =
             p256::PublicKey::from_sec1_bytes(pubkey).or(Err(Error::Dh))?;
         let dh_output = p256::ecdh::diffie_hellman(secret_key_scalar, public_key.as_affine());
+        copy_slices!(dh_output.raw_secret_bytes(), out);
+        Ok(())
+    }
+}
+
+#[cfg(feature = "p521")]
+impl P521 {
+    fn derive_pubkey(&mut self) {
+        use p521::elliptic_curve::sec1::ToSec1Point;
+
+        let secret_key = p521::SecretKey::from_bytes(&self.privkey.into()).unwrap();
+        let public_key = secret_key.public_key();
+        let encoded_pub = public_key.to_sec1_point(false);
+        self.pubkey = encoded_pub;
+    }
+}
+
+#[cfg(feature = "p521")]
+impl Dh for P521 {
+    fn name(&self) -> &'static str {
+        "P521"
+    }
+
+    fn pub_len(&self) -> usize {
+        133 // Uncompressed SEC-1 encoding
+    }
+
+    fn priv_len(&self) -> usize {
+        P521_SCALAR_LEN
+    }
+
+    fn dh_len(&self) -> usize {
+        P521_SCALAR_LEN
+    }
+
+    fn set(&mut self, privkey: &[u8]) {
+        let mut bytes = [0_u8; P521_SCALAR_LEN];
+        copy_slices!(privkey, bytes);
+        self.privkey = bytes;
+        self.derive_pubkey();
+    }
+
+    fn generate(&mut self, rng: &mut dyn Random) -> Result<(), Error> {
+        // A P-521 scalar is 521 bits, so only the lowest bit of the first byte may be set.
+        // Mask the excess bits and reject the (negligibly rare) zero or out-of-range values.
+        let mut bytes = [0_u8; P521_SCALAR_LEN];
+        loop {
+            rng.try_fill_bytes(&mut bytes)?;
+            bytes[0] &= 0x01;
+            if p521::SecretKey::from_bytes(&bytes.into()).is_ok() {
+                break;
+            }
+        }
+        self.privkey = bytes;
+        self.derive_pubkey();
+        Ok(())
+    }
+
+    fn pubkey(&self) -> &[u8] {
+        self.pubkey.as_bytes()
+    }
+
+    fn privkey(&self) -> &[u8] {
+        &self.privkey
+    }
+
+    fn dh(&self, pubkey: &[u8], out: &mut [u8]) -> Result<(), Error> {
+        let secret_key = p521::SecretKey::from_bytes(&self.privkey.into()).or(Err(Error::Dh))?;
+        let secret_key_scalar = secret_key.to_nonzero_scalar();
+        let public_key = p521::PublicKey::from_sec1_bytes(pubkey).or(Err(Error::Dh))?;
+        let dh_output = p521::ecdh::diffie_hellman(secret_key_scalar, public_key.as_affine());
         copy_slices!(dh_output.raw_secret_bytes(), out);
         Ok(())
     }
@@ -848,6 +938,58 @@ mod tests {
             hex::encode(output),
             "D6840F6B42F6EDAFD13116E0E12565202FEF8E9ECE7DCE03812464D04B9442DE".to_lowercase()
         );
+    }
+
+    #[test]
+    #[cfg(feature = "p521")]
+    fn test_p521() {
+        // Known-answer test generated with OpenSSL (`openssl pkeyutl -derive`).
+        let mut keypair = P521::default();
+        let scalar = Vec::<u8>::from_hex(
+            "011bca59c5206c3b5d2bd95d5ee997be3701676680004f6c22c852d2254c5cc8\
+             0383f9aee862c324590cfae68d38611cbb39f8dbde7b1f9655370a396a9c480b\
+             28a4",
+        )
+        .unwrap();
+        keypair.set(&scalar);
+        // Public key is prefixed with 0x04, to indicate uncompressed form, as per SEC1 encoding
+        let public = Vec::<u8>::from_hex(
+            "04\
+             01905cdf0f537672859baf18f0e13136d802bd3ce77e455cebb0a3846f4fe4f2\
+             9e982fb8a155e9a03eca9554572c99afe1952b0165ddc12777f297145189ae5c\
+             cf85\
+             01202605835420bf8ee5cafd8a5b27d0323249d7657486e26c657b04403f1191\
+             610e2f59b93a12a58187acdeafea6ebc18c3ded9c1a56fbc5b5d76c72448ea8d\
+             45e2",
+        )
+        .unwrap();
+        let mut output = [0_u8; 66];
+        keypair.dh(&public, &mut output).unwrap();
+        assert_eq!(
+            hex::encode(output),
+            "0177fc26eaf49ed60ac2b2500b9be9204964384737f422edda432e8716ef3f9c\
+             30d17862e258e96a3abadb40c2d4d659378fccfcf56817eab53c3925e8e27b0c\
+             e679"
+        );
+    }
+
+    #[test]
+    #[cfg(all(feature = "p521", feature = "use-getrandom"))]
+    fn test_p521_generate() {
+        let mut rng = OsRng;
+        for _ in 0..16 {
+            let mut a = P521::default();
+            let mut b = P521::default();
+            a.generate(&mut rng).unwrap();
+            b.generate(&mut rng).unwrap();
+            assert!(a.privkey()[0] <= 1, "scalar exceeds 521 bits");
+            assert_eq!(a.pubkey().len(), a.pub_len());
+            let mut out_a = [0_u8; 66];
+            let mut out_b = [0_u8; 66];
+            a.dh(b.pubkey(), &mut out_a).unwrap();
+            b.dh(a.pubkey(), &mut out_b).unwrap();
+            assert_eq!(out_a, out_b);
+        }
     }
 
     #[test]

@@ -186,7 +186,7 @@ impl HandshakeState {
         if !(dh.is_on() && key.is_on()) {
             return Err(StateProblem::MissingKeyMaterial.into());
         }
-        dh.dh(&**key, &mut dh_out)?;
+        dh.dh(&key[..dh.pub_len()], &mut dh_out)?;
         Ok(dh_out)
     }
 

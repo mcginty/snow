@@ -56,6 +56,7 @@ std = [
     "blake2?/alloc",
     "blake3?/std",
     "p256?/std",
+    "p521?/std",
     "sha2?/alloc",
 ]
 
@@ -75,6 +76,7 @@ use-pqcrypto-kyber1024 = [
     "default-resolver",
 ]
 use-p256 = ["p256", "default-resolver"]
+use-p521 = ["p521", "default-resolver"]
 
 [badges]
 travis-ci = { repository = "mcginty/snow", branch = "master" }
@@ -93,6 +95,7 @@ blake3 = { version = "1.8", optional = true, default-features = false }
 sha2 = { version = "0.11", optional = true, default-features = false }
 curve25519-dalek = { version = "5.1", optional = true, default-features = false }
 p256 = { version = "0.14", default-features = false, features = ["ecdh"], optional = true }
+p521 = { version = "0.14", default-features = false, features = ["ecdh"], optional = true }
 
 pqcrypto-kyber = { version = "0.8", optional = true }
 pqcrypto-traits = { version = "0.3", optional = true }

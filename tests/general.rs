@@ -1387,6 +1387,60 @@ fn test_p256_transport_get_remote_static_full_length() -> TestResult {
 }
 
 #[test]
+#[cfg(feature = "use-p521")]
+fn test_builder_rejects_bad_p521_key_lengths() -> TestResult {
+    let params: NoiseParams = "Noise_NK_P521_ChaChaPoly_SHA512".parse()?;
+    for len in [32, 65, 66, 132, 134] {
+        let key = vec![4_u8; len];
+        let builder = Builder::new(params.clone()).remote_public_key(&key)?;
+        assert!(is_key_length_error(&builder.build_initiator()), "accepted {len}-byte public key");
+    }
+
+    let params: NoiseParams = "Noise_XX_P521_ChaChaPoly_SHA512".parse()?;
+    for len in [0, 32, 65, 67, 133] {
+        let key = vec![1_u8; len];
+        let builder = Builder::new(params.clone()).local_private_key(&key)?;
+        assert!(is_key_length_error(&builder.build_initiator()), "accepted {len}-byte private key");
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(feature = "use-p521")]
+fn test_p521_handshake_and_transport() -> TestResult {
+    let params: NoiseParams = "Noise_XX_P521_AESGCM_SHA512".parse()?;
+    let keys_i = Builder::new(params.clone()).generate_keypair()?;
+    let keys_r = Builder::new(params.clone()).generate_keypair()?;
+    let mut h_i =
+        Builder::new(params.clone()).local_private_key(&keys_i.private)?.build_initiator()?;
+    let mut h_r = Builder::new(params).local_private_key(&keys_r.private)?.build_responder()?;
+
+    let mut buf = [0_u8; 1024];
+    let mut buf2 = [0_u8; 1024];
+    let len = h_i.write_message(&[], &mut buf)?;
+    let _ = h_r.read_message(&buf[..len], &mut buf2)?;
+    let len = h_r.write_message(&[], &mut buf)?;
+    let _ = h_i.read_message(&buf[..len], &mut buf2)?;
+    let len = h_i.write_message(&[], &mut buf)?;
+    let _ = h_r.read_message(&buf[..len], &mut buf2)?;
+
+    assert_eq!(keys_r.private.len(), 66);
+    assert_eq!(keys_r.public.len(), 133);
+    assert_eq!(h_i.get_remote_static(), Some(&keys_r.public[..]));
+    assert_eq!(h_r.get_remote_static(), Some(&keys_i.public[..]));
+
+    let mut t_i = h_i.into_transport_mode()?;
+    let mut t_r = h_r.into_transport_mode()?;
+    assert_eq!(t_i.get_remote_static(), Some(&keys_r.public[..]));
+    assert_eq!(t_r.get_remote_static(), Some(&keys_i.public[..]));
+
+    let len = t_i.write_message(b"hello p521", &mut buf)?;
+    let len = t_r.read_message(&buf[..len], &mut buf2)?;
+    assert_eq!(&buf2[..len], b"hello p521");
+    Ok(())
+}
+
+#[test]
 fn test_builder_rejects_bad_key_lengths_unused_by_pattern() -> TestResult {
     // NN uses neither static key; wrong lengths must still be rejected, not ignored or panic.
     let params: NoiseParams = "Noise_NN_25519_ChaChaPoly_SHA256".parse()?;
