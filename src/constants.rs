@@ -6,10 +6,10 @@ pub const MAXHASHLEN: usize = 64;
 pub const MAXBLOCKLEN: usize = 128;
 pub const MAXMSGLEN: usize = 65535;
 
-// P-521 uncompressed SEC-1 encodings are 133 bytes long, larger
-// than the `MAXDHLEN` in the official Noise spec.
+// P-521 x-coordinate-only public keys (and DH outputs) are 66 bytes long,
+// larger than the `MAXDHLEN` in the official Noise spec
 #[cfg(feature = "p521")]
-pub const MAXDHLEN: usize = 133;
+pub const MAXDHLEN: usize = 66;
 // P-256 uncompressed SEC-1 encodings are 65 bytes long, larger
 // than the `MAXDHLEN` in the official Noise spec.
 #[cfg(all(feature = "p256", not(feature = "p521")))]

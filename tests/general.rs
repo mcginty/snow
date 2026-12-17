@@ -1390,7 +1390,7 @@ fn test_p256_transport_get_remote_static_full_length() -> TestResult {
 #[cfg(feature = "use-p521")]
 fn test_builder_rejects_bad_p521_key_lengths() -> TestResult {
     let params: NoiseParams = "Noise_NK_P521_ChaChaPoly_SHA512".parse()?;
-    for len in [32, 65, 66, 132, 134] {
+    for len in [32, 65, 67, 133] {
         let key = vec![4_u8; len];
         let builder = Builder::new(params.clone()).remote_public_key(&key)?;
         assert!(is_key_length_error(&builder.build_initiator()), "accepted {len}-byte public key");
@@ -1425,7 +1425,7 @@ fn test_p521_handshake_and_transport() -> TestResult {
     let _ = h_r.read_message(&buf[..len], &mut buf2)?;
 
     assert_eq!(keys_r.private.len(), 66);
-    assert_eq!(keys_r.public.len(), 133);
+    assert_eq!(keys_r.public.len(), 66);
     assert_eq!(h_i.get_remote_static(), Some(&keys_r.public[..]));
     assert_eq!(h_r.get_remote_static(), Some(&keys_i.public[..]));
 
