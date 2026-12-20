@@ -29,6 +29,10 @@ use chacha20poly1305::{KeyInit as _, aead::AeadInOut as _};
 #[cfg(feature = "use-aes-gcm")]
 use aes_gcm::{Aes256Gcm, KeyInit as _, aead::AeadInOut as _};
 
+// KEMs
+#[cfg(feature = "use-mlkem")]
+use libcrux_ml_kem::{mlkem768, mlkem1024};
+
 use super::CryptoResolver;
 #[cfg(any(
     feature = "use-aes-gcm",
@@ -42,6 +46,8 @@ use crate::{
     params::{CipherChoice, DHChoice, HashChoice},
     types::{Cipher, Dh, Hash, Random},
 };
+#[cfg(feature = "mlkem")]
+use crate::{params::KemChoice, types::Kem};
 
 // NB: Intentionally private so RNG details aren't leaked into
 // the public API.
@@ -83,6 +89,8 @@ impl CryptoResolver for DefaultResolver {
             DHChoice::P256 => Some(Box::<P256>::default()),
             #[cfg(feature = "p521")]
             DHChoice::P521 => Some(Box::<P521>::default()),
+            #[cfg(feature = "mlkem")]
+            DHChoice::NoDh => None,
         }
     }
 
@@ -112,6 +120,18 @@ impl CryptoResolver for DefaultResolver {
             CipherChoice::XChaChaPoly => Some(Box::new(CipherXChaChaPoly::default())),
             #[cfg(feature = "use-aes-gcm")]
             CipherChoice::AESGCM => Some(Box::<CipherAesGcm>::default()),
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "mlkem")]
+    #[allow(unreachable_patterns)]
+    fn resolve_kem(&self, choice: &KemChoice) -> Option<Box<dyn Kem>> {
+        match *choice {
+            #[cfg(feature = "use-mlkem")]
+            KemChoice::MlKem768 => Some(Box::<KemMlKem768>::default()),
+            #[cfg(feature = "use-mlkem")]
+            KemChoice::MlKem1024 => Some(Box::<KemMlKem1024>::default()),
             _ => None,
         }
     }
@@ -728,6 +748,177 @@ impl Hash for HashBlake3 {
         out[..blake3::OUT_LEN].copy_from_slice(hash.as_bytes());
     }
 }
+
+/// Length of the ML-KEM key generation seed, `d || z` in FIPS 203.
+#[cfg(feature = "use-mlkem")]
+const MLKEM_SEED_LEN: usize = libcrux_ml_kem::KEY_GENERATION_SEED_SIZE;
+/// Length of an ML-KEM shared secret, and of the encapsulation randomness `m` in FIPS 203.
+#[cfg(feature = "use-mlkem")]
+const MLKEM_SHARED_SECRET_LEN: usize = libcrux_ml_kem::SHARED_SECRET_SIZE;
+/// The ML-KEM modulus, `q` in FIPS 203.
+#[cfg(feature = "use-mlkem")]
+const MLKEM_MODULUS: u16 = 3329;
+
+/// The modulus check of FIPS 203 section 7.2: every 12-bit coefficient of the encoded
+/// polynomial vector must be less than `q`. The trailing 32 bytes of the key are a seed.
+///
+/// `libcrux` has this check as well. It is repeated here so that what counts as a valid key
+/// does not depend on which of that crate's platform-specific implementations is in use.
+#[cfg(feature = "use-mlkem")]
+fn mlkem_coefficients_are_reduced(pubkey: &[u8]) -> bool {
+    let Some(coefficients_len) = pubkey.len().checked_sub(32) else {
+        return false;
+    };
+    let (coefficient_pairs, rest) = pubkey[..coefficients_len].as_chunks::<3>();
+    rest.is_empty()
+        && coefficient_pairs.iter().all(|&[b0, b1, b2]| {
+            let first = u16::from(b0) | (u16::from(b1 & 0x0F) << 8);
+            let second = u16::from(b1 >> 4) | (u16::from(b2) << 4);
+            first < MLKEM_MODULUS && second < MLKEM_MODULUS
+        })
+}
+
+#[cfg(feature = "use-mlkem")]
+macro_rules! mlkem_impl {
+    (
+        $name:ident, $module:ident, $noise_name:literal,
+        $key_pair:ident, $public:ident, $ciphertext:ident
+    ) => {
+        #[doc = concat!("Wraps `libcrux-ml-kem`'s ", $noise_name, " implementation.")]
+        ///
+        /// The private key is the 64-byte seed `d || z` of FIPS 203.
+        struct $name {
+            seed: [u8; MLKEM_SEED_LEN],
+            pubkey: [u8; Self::PUB_LEN],
+            // `None` until a private key is set.
+            key_pair: Option<$module::$key_pair>,
+        }
+
+        impl $name {
+            const CIPHERTEXT_LEN: usize = core::mem::size_of::<$module::$ciphertext>();
+            const PUB_LEN: usize = core::mem::size_of::<$module::$public>();
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self { seed: [0_u8; MLKEM_SEED_LEN], pubkey: [0_u8; Self::PUB_LEN], key_pair: None }
+            }
+        }
+
+        impl Kem for $name {
+            fn name(&self) -> &'static str {
+                $noise_name
+            }
+
+            fn pub_len(&self) -> usize {
+                Self::PUB_LEN
+            }
+
+            fn priv_len(&self) -> usize {
+                MLKEM_SEED_LEN
+            }
+
+            fn ciphertext_len(&self) -> usize {
+                Self::CIPHERTEXT_LEN
+            }
+
+            fn shared_secret_len(&self) -> usize {
+                MLKEM_SHARED_SECRET_LEN
+            }
+
+            fn set(&mut self, privkey: &[u8]) -> Result<(), Error> {
+                self.seed = privkey.try_into().map_err(|_| Error::Kem)?;
+                let key_pair = $module::generate_key_pair(self.seed);
+                self.pubkey = *key_pair.pk();
+                self.key_pair = Some(key_pair);
+                Ok(())
+            }
+
+            fn generate(&mut self, rng: &mut dyn Random) -> Result<(), Error> {
+                let mut seed = [0_u8; MLKEM_SEED_LEN];
+                rng.try_fill_bytes(&mut seed)?;
+                self.set(&seed)
+            }
+
+            fn pubkey(&self) -> &[u8] {
+                &self.pubkey
+            }
+
+            fn privkey(&self) -> &[u8] {
+                &self.seed
+            }
+
+            fn validate_pubkey(&self, pubkey: &[u8]) -> Result<(), Error> {
+                let key = $module::$public::try_from(pubkey).map_err(|_| Error::Kem)?;
+                if mlkem_coefficients_are_reduced(pubkey) && $module::validate_public_key(&key) {
+                    Ok(())
+                } else {
+                    Err(Error::Kem)
+                }
+            }
+
+            fn encapsulate(
+                &self,
+                rng: &mut dyn Random,
+                pubkey: &[u8],
+                shared_secret_out: &mut [u8],
+                ciphertext_out: &mut [u8],
+            ) -> Result<(), Error> {
+                if shared_secret_out.len() != MLKEM_SHARED_SECRET_LEN
+                    || ciphertext_out.len() != Self::CIPHERTEXT_LEN
+                {
+                    return Err(Error::Kem);
+                }
+                self.validate_pubkey(pubkey)?;
+                let key = $module::$public::try_from(pubkey).map_err(|_| Error::Kem)?;
+                let mut randomness = [0_u8; MLKEM_SHARED_SECRET_LEN];
+                rng.try_fill_bytes(&mut randomness)?;
+                let (ciphertext, shared_secret) = $module::encapsulate(&key, randomness);
+                shared_secret_out.copy_from_slice(&shared_secret);
+                ciphertext_out.copy_from_slice(ciphertext.as_ref());
+                Ok(())
+            }
+
+            fn decapsulate(
+                &self,
+                ciphertext: &[u8],
+                shared_secret_out: &mut [u8],
+            ) -> Result<(), Error> {
+                let key_pair = self.key_pair.as_ref().ok_or(Error::Kem)?;
+                let ciphertext =
+                    $module::$ciphertext::try_from(ciphertext).map_err(|_| Error::Kem)?;
+                if shared_secret_out.len() != MLKEM_SHARED_SECRET_LEN {
+                    return Err(Error::Kem);
+                }
+                // ML-KEM decapsulation never fails: a ciphertext that does not decrypt
+                // consistently yields a pseudorandom secret, and the handshake then fails at the
+                // next AEAD check.
+                let shared_secret = $module::decapsulate(key_pair.private_key(), &ciphertext);
+                shared_secret_out.copy_from_slice(&shared_secret);
+                Ok(())
+            }
+        }
+    };
+}
+
+#[cfg(feature = "use-mlkem")]
+mlkem_impl!(
+    KemMlKem768,
+    mlkem768,
+    "MLKEM768",
+    MlKem768KeyPair,
+    MlKem768PublicKey,
+    MlKem768Ciphertext
+);
+#[cfg(feature = "use-mlkem")]
+mlkem_impl!(
+    KemMlKem1024,
+    mlkem1024,
+    "MLKEM1024",
+    MlKem1024KeyPair,
+    MlKem1024PublicKey,
+    MlKem1024Ciphertext
+);
 
 #[cfg(test)]
 #[allow(unused)]

@@ -52,6 +52,74 @@ pub trait Dh: Send + Sync {
     }
 }
 
+/// Key encapsulation operations, for the "mlkem" pattern modifier.
+///
+/// One object holds one key pair. Encapsulating to someone else's public key needs no key pair,
+/// so it works on an object that has none.
+#[cfg(feature = "mlkem")]
+pub trait Kem: Send + Sync {
+    /// The string that the Noise spec defines for the primitive
+    fn name(&self) -> &'static str;
+
+    /// The length in bytes of a public key for this primitive
+    fn pub_len(&self) -> usize;
+
+    /// The length in bytes of a private key for this primitive. For ML-KEM this is the 64-byte
+    /// seed `d || z` that the key pair is derived from.
+    fn priv_len(&self) -> usize;
+
+    /// The length in bytes of a ciphertext for this primitive
+    fn ciphertext_len(&self) -> usize;
+
+    /// The length in bytes of a shared secret for this primitive
+    fn shared_secret_len(&self) -> usize;
+
+    /// Set the private key, deriving the public key from it.
+    ///
+    /// # Errors
+    /// Returns `Error::Kem` if `privkey` is not a private key for this primitive.
+    fn set(&mut self, privkey: &[u8]) -> Result<(), Error>;
+
+    /// Generate a new key pair
+    ///
+    /// # Errors
+    /// Returns `Error::Rng` in the event that the provided RNG failed.
+    fn generate(&mut self, rng: &mut dyn Random) -> Result<(), Error>;
+
+    /// Get the public key
+    fn pubkey(&self) -> &[u8];
+
+    /// Get the private key
+    fn privkey(&self) -> &[u8];
+
+    /// Check a public key received from a peer, as the primitive requires before encapsulating
+    /// to it (for ML-KEM, the checks of FIPS 203 section 7.2).
+    ///
+    /// # Errors
+    /// Returns `Error::Kem` if the key is invalid.
+    fn validate_pubkey(&self, pubkey: &[u8]) -> Result<(), Error>;
+
+    /// Encapsulate a fresh shared secret to `pubkey`, writing `shared_secret_len()` bytes to
+    /// `shared_secret_out` and `ciphertext_len()` bytes to `ciphertext_out`.
+    ///
+    /// # Errors
+    /// Returns `Error::Kem` if the public key is invalid, or `Error::Rng` if the RNG failed.
+    fn encapsulate(
+        &self,
+        rng: &mut dyn Random,
+        pubkey: &[u8],
+        shared_secret_out: &mut [u8],
+        ciphertext_out: &mut [u8],
+    ) -> Result<(), Error>;
+
+    /// Decapsulate `ciphertext` with this object's private key, writing `shared_secret_len()`
+    /// bytes to `shared_secret_out`.
+    ///
+    /// # Errors
+    /// Returns `Error::Kem` if no private key is set or the ciphertext is malformed.
+    fn decapsulate(&self, ciphertext: &[u8], shared_secret_out: &mut [u8]) -> Result<(), Error>;
+}
+
 /// Cipher operations
 pub trait Cipher: Send + Sync {
     /// The string that the Noise spec defines for the primitive

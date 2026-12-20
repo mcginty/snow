@@ -94,6 +94,15 @@ pub(crate) enum Token {
     S,
     Dh(DhToken),
     Psk(u8),
+    /// "mlkem" modifier: a KEM ciphertext encapsulated to the recipient's ephemeral key.
+    #[cfg(feature = "mlkem")]
+    Ekem,
+    /// "mlkem" modifier: a KEM ciphertext encapsulated to the recipient's static key.
+    #[cfg(feature = "mlkem")]
+    Skem,
+    /// "mlkem" modifier: a random nonce that randomizes a PSK-derived key.
+    #[cfg(feature = "mlkem")]
+    R,
 }
 
 // See the documentation in the macro above.
@@ -155,6 +164,15 @@ pub enum HandshakeModifier {
 
     /// Modify the base pattern to its "fallback" form
     Fallback,
+
+    /// Remove the `ss` token from the base pattern.
+    #[cfg(feature = "mlkem")]
+    Noss,
+
+    /// Replace the pattern's DH key agreements with KEM encapsulations, per
+    /// [NoiseMLKEM](https://github.com/noiseprotocol/noise_update/blob/main/NoiseMLKEM.md).
+    #[cfg(feature = "mlkem")]
+    Mlkem,
 }
 
 impl FromStr for HandshakeModifier {
@@ -166,6 +184,10 @@ impl FromStr for HandshakeModifier {
                 Ok(HandshakeModifier::Psk(s[3..].parse().map_err(|_| PatternProblem::InvalidPsk)?))
             },
             "fallback" => Ok(HandshakeModifier::Fallback),
+            #[cfg(feature = "mlkem")]
+            "noss" => Ok(HandshakeModifier::Noss),
+            #[cfg(feature = "mlkem")]
+            "mlkem" => Ok(HandshakeModifier::Mlkem),
             _ => Err(PatternProblem::UnsupportedModifier.into()),
         }
     }
@@ -228,13 +250,21 @@ impl HandshakeChoice {
         self.modifiers.list.contains(&HandshakeModifier::Fallback)
     }
 
+    /// Whether the handshake choice includes the mlkem modifier.
+    #[cfg(feature = "mlkem")]
+    #[must_use]
+    pub fn is_mlkem(&self) -> bool {
+        self.modifiers.list.contains(&HandshakeModifier::Mlkem)
+    }
+
     /// Parse and split a base `HandshakePattern` from its optional modifiers
     fn parse_pattern_and_modifier(s: &str) -> Result<(HandshakePattern, &str), Error> {
         for i in (1..=4).rev() {
-            if s.len() > i - 1 && s.is_char_boundary(i) {
-                if let Ok(p) = s[..i].parse() {
-                    return Ok((p, &s[i..]));
-                }
+            if s.len() > i - 1
+                && s.is_char_boundary(i)
+                && let Ok(p) = s[..i].parse()
+            {
+                return Ok((p, &s[i..]));
             }
         }
 
@@ -472,9 +502,24 @@ impl<'a> TryFrom<&'a HandshakeChoice> for HandshakeTokens {
             ),
         };
 
+        // A psk modifier after "mlkem" is not allowed. The rule "adds an r after any psk" only
+        // works if the psk tokens are already present when "mlkem" is applied: "NNmlkem+psk0"
+        // would produce a pattern with no "r", which reuses a PSK-derived key. Nothing else may
+        // follow "mlkem" either, so it is always last.
+        #[cfg(feature = "mlkem")]
+        if handshake.is_mlkem()
+            && handshake.modifiers.list.last() != Some(&HandshakeModifier::Mlkem)
+        {
+            return Err(PatternProblem::MlkemModifierNotLast.into());
+        }
+
         for modifier in &handshake.modifiers.list {
             match modifier {
                 HandshakeModifier::Psk(n) => apply_psk_modifier(&mut patterns, *n)?,
+                #[cfg(feature = "mlkem")]
+                HandshakeModifier::Noss => apply_noss_modifier(handshake, &mut patterns)?,
+                #[cfg(feature = "mlkem")]
+                HandshakeModifier::Mlkem => apply_mlkem_modifier(&mut patterns)?,
                 HandshakeModifier::Fallback => {
                     return Err(PatternProblem::UnsupportedModifier.into());
                 },
@@ -500,5 +545,83 @@ fn apply_psk_modifier(patterns: &mut Patterns, n: u8) -> Result<(), Error> {
     } else {
         tokens.push(Token::Psk(n));
     }
+    Ok(())
+}
+
+/// The "noss" modifier removes the `ss` token from a pattern.
+///
+/// `NoiseMLKEM.md` uses "noss" in two pattern names (`KKnoss` and `IKnoss`) without defining it.
+/// This is "remove every `ss` token", and only for the interactive patterns that have one, which
+/// are those two. `Knoss` and `Xnoss` are rejected.
+#[cfg(feature = "mlkem")]
+fn apply_noss_modifier(handshake: &HandshakeChoice, patterns: &mut Patterns) -> Result<(), Error> {
+    let has_ss = patterns.2.iter().any(|msg| msg.contains(&Dh(Ss)));
+    if handshake.pattern.is_oneway() || !has_ss {
+        return Err(PatternProblem::NossUnsupportedPattern.into());
+    }
+    for msg in &mut patterns.2 {
+        msg.retain(|token| *token != Dh(Ss));
+    }
+    Ok(())
+}
+
+/// The "mlkem" modifier, following the rules of `NoiseMLKEM.md` in the order it lists them.
+#[cfg(feature = "mlkem")]
+fn apply_mlkem_modifier(patterns: &mut Patterns) -> Result<(), Error> {
+    let msgs = &mut patterns.2;
+
+    // "Disallows any patterns with ss".
+    if msgs.iter().any(|msg| msg.contains(&Dh(Ss))) {
+        return Err(PatternProblem::MlkemUnsupportedPattern.into());
+    }
+
+    // "Disallows any patterns where an initiator message has se or a responder message has es".
+    //
+    // A KEM ciphertext can only be sent by the party that does not own the key. `ee` is checked
+    // too: every Noise pattern has it in a responder message, so the draft does not mention it,
+    // but an initiator `ee` would have nothing to encapsulate to.
+    for (i, msg) in msgs.iter().enumerate() {
+        let from_initiator = i % 2 == 0;
+        let disallowed = |token: &Token| match *token {
+            Dh(Se | Ee) => from_initiator,
+            Dh(Es) => !from_initiator,
+            _ => false,
+        };
+        if msg.iter().any(disallowed) {
+            return Err(PatternProblem::MlkemUnsupportedPattern.into());
+        }
+    }
+
+    // "Removes any e token not followed by ee in a later message".
+    for i in 0..msgs.len() {
+        let encapsulated_to = msgs[i + 1..].iter().any(|msg| msg.contains(&Dh(Ee)));
+        if !encapsulated_to {
+            msgs[i].retain(|token| *token != E);
+        }
+    }
+
+    // "Replaces es and se with skem" and "Replaces ee with ekem".
+    for token in msgs.iter_mut().flatten() {
+        match *token {
+            Dh(Es | Se) => *token = Skem,
+            Dh(Ee) => *token = Ekem,
+            _ => {},
+        }
+    }
+
+    // "Adds an r after any psk", in every message. The party that sends the psk token's message
+    // sends the nonce. With two psk tokens in one message (psk0+psk1) that is two nonces where
+    // one would do, but it is what the draft says.
+    for msg in msgs.iter_mut() {
+        let mut i = 0;
+        while i < msg.len() {
+            if matches!(msg[i], Psk(_)) {
+                msg.insert(i + 1, R);
+                i += 1;
+            }
+            i += 1;
+        }
+    }
+
     Ok(())
 }

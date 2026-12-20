@@ -4,6 +4,11 @@ all-features = true
 [advisories]
 unmaintained = "all"
 yanked = "deny"
+ignore = [
+    # Unmaintained proc macro that libcrux (`use-mlkem`) depends on only under `cfg(hax)`, which
+    # its verification tooling sets. It is in Cargo.lock but never compiled into snow.
+    { id = "RUSTSEC-2026-0173", reason = "only a cfg(hax) dependency of libcrux, never built" },
+]
 
 [licenses]
 confidence-threshold = 0.93

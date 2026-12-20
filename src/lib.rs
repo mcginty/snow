@@ -81,6 +81,8 @@
 //! |        448               |                  |                    |
 //! |      P-256<sup>🏁</sup>  | ✔️               |                    |
 //! |      P-521<sup>🏁</sup>  | ✔️               |                    |
+//! |   MLKEM768<sup>🏁</sup>  | ✔️               |                    |
+//! |  MLKEM1024<sup>🏁</sup>  | ✔️               |                    |
 //! |     AESGCM               | ✔️               | ✔️                 |
 //! | ChaChaPoly               | ✔️               | ✔️                 |
 //! | XChaChaPoly<sup>🏁</sup> | ✔️               |                    |
@@ -90,8 +92,16 @@
 //! |    BLAKE2b               | ✔️               |                    |
 //! |     BLAKE3<sup>🏁</sup>  | ✔️               |                    |
 //!
-//! 🏁 P-256, P-521, XChaChaPoly and BLAKE3 are not in the official specification of Noise, and thus need to be
-//! enabled via the feature flags `use-p256`, `use-p521`, `use-xchacha20poly1305` and `use-blake3`, respectively.
+//! 🏁 P-256, P-521, XChaChaPoly, BLAKE3 and ML-KEM are not in the official specification of Noise, and thus need to be
+//! enabled via the feature flags `use-p256`, `use-p521`, `use-xchacha20poly1305`, `use-blake3` and `use-mlkem`, respectively.
+//!
+//! ### Post-quantum handshakes
+//!
+//! With the `use-mlkem` feature, Snow implements the draft
+//! [`mlkem` modifier](https://github.com/noiseprotocol/noise_update/blob/main/NoiseMLKEM.md),
+//! which replaces a pattern's Diffie-Hellman agreements with ML-KEM encapsulations. A protocol
+//! names ML-KEM alone (`Noise_NNmlkem_MLKEM768_ChaChaPoly_SHA256`) or combined with a DH function
+//! (`Noise_X1X1mlkem_MLKEM1024+25519_AESGCM_SHA512`), and is used like any other.
 //!
 //! ## `no_std` support and feature selection
 //!
@@ -110,6 +120,8 @@
 //! | **DHs**     | Curve25519                 | `use-curve25519`       |
 //! |             | P-256<sup>:🏁:</sup>       | `use-p256`             |
 //! |             | P-521<sup>:🏁:</sup>       | `use-p521`             |
+//! | **KEMs**    | ML-KEM-768<sup>:🏁:</sup>  | `use-mlkem`            |
+//! |             | ML-KEM-1024<sup>:🏁:</sup> | `use-mlkem`            |
 //! | **Ciphers** | AES-GCM                    | `use-aes-gcm`          |
 //! |             | ChaChaPoly                 | `use-chacha20poly1305` |
 //! |             | XChaChaPoly<sup>:🏁:</sup> | `use-xchacha20poly1305`|
@@ -119,8 +131,8 @@
 //! |             | BLAKE2b                    | `use-blake2`           |
 //! |             | BLAKE3<sup>:🏁:</sup>      | `use-blake3`           |
 //!
-//! 🏁 P-256, P-521, XChaChaPoly and BLAKE3 are not in the official specification of Noise, but they are supported
-//! by Snow.
+//! 🏁 P-256, P-521, XChaChaPoly, BLAKE3 and ML-KEM are not in the official specification of Noise, but they are
+//! supported by Snow.
 
 #![warn(missing_docs)]
 #![cfg_attr(not(feature = "std"), no_std)]
@@ -171,6 +183,8 @@ mod cipherstate;
 mod constants;
 pub mod error;
 mod handshakestate;
+#[cfg(feature = "mlkem")]
+mod mlkem;
 mod stateless_transportstate;
 mod symmetricstate;
 mod transportstate;

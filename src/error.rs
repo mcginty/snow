@@ -41,6 +41,10 @@ pub enum Error {
 
     /// RNG failed.
     Rng,
+
+    /// A KEM operation failed, or a KEM key was invalid.
+    #[cfg(feature = "mlkem")]
+    Kem,
 }
 
 /// The various stages of initialization used to help identify
@@ -72,6 +76,21 @@ pub enum PatternProblem {
     /// Invalid modifier (e.g. `fallback`).
     /// Check that there are no typos and that any feature flags you might need are toggled
     UnsupportedModifier,
+    /// Invalid KEM type (e.g. `MLKEM768`), or a KEM named in a protocol that doesn't use one.
+    /// Check that there are no typos and that any feature flags you might need are toggled
+    #[cfg(feature = "mlkem")]
+    UnsupportedKemType,
+    /// The `mlkem` modifier must be the last modifier in the pattern name (e.g. `NNpsk0+mlkem`),
+    /// because it rewrites the tokens that earlier modifiers added.
+    #[cfg(feature = "mlkem")]
+    MlkemModifierNotLast,
+    /// The `mlkem` modifier cannot be applied to this pattern: it has an `ss` token, or a
+    /// key-agreement token that would have to be sent by the party who owns the key.
+    #[cfg(feature = "mlkem")]
+    MlkemUnsupportedPattern,
+    /// The `noss` modifier was applied to a pattern it does not support.
+    #[cfg(feature = "mlkem")]
+    NossUnsupportedPattern,
 }
 
 impl From<PatternProblem> for Error {
@@ -98,6 +117,9 @@ pub enum InitStage {
     GetCipherImpl,
     /// The hash implementation couldn't be initialized.
     GetHashImpl,
+    /// The KEM implementation couldn't be initialized.
+    #[cfg(feature = "mlkem")]
+    GetKemImpl,
     /// The PSK position (specified in the pattern string) isn't valid for the given handshake type.
     ValidatePskPosition,
     /// The Builder already has set a value for this parameter, and overwrites are not allowed as
@@ -168,6 +190,8 @@ impl fmt::Display for Error {
             Error::Dh => write!(f, "diffie-hellman error"),
             Error::Decrypt => write!(f, "decrypt error"),
             Error::Rng => write!(f, "RNG error"),
+            #[cfg(feature = "mlkem")]
+            Error::Kem => write!(f, "KEM error"),
         }
     }
 }

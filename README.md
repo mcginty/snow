@@ -39,6 +39,27 @@ the latest Noise Protocol version. All features are implemented with the excepti
 [the `fallback` modifier](https://noiseprotocol.org/noise_rev34.html#the-fallback-modifier)
 (PRs welcome).
 
+### Post-quantum handshakes
+
+With the `use-mlkem` feature, Snow also implements the draft
+[`mlkem` modifier](https://github.com/noiseprotocol/noise_update/blob/main/NoiseMLKEM.md), which
+replaces a pattern's Diffie-Hellman agreements with ML-KEM encapsulations:
+
+```rust
+// ML-KEM-768 alone...
+let params = "Noise_NNmlkem_MLKEM768_ChaChaPoly_SHA256".parse()?;
+// ...or combined with X25519, so that both would have to be broken.
+let params = "Noise_X1X1mlkem_MLKEM768+25519_ChaChaPoly_SHA256".parse()?;
+```
+
+The API is the same as for any other protocol. Keys are longer: `Builder::generate_keypair()`
+returns a 64-byte ML-KEM seed as the private key (followed by the DH private key for a hybrid)
+and the matching public key.
+
+The modifier applies to 13 patterns: `N`, `NN`, `NK`, `NX1`, `X1N`, `X1K`, `X1X1`, `KN`,
+`KKnoss`, `KX1`, `IN`, `IKnoss` and `IX1`, each with any `psk` modifiers before it (for example
+`NKpsk2+mlkem`). The draft is not final, so expect this to change with it.
+
 ## Crypto
 
 Cryptographic providers are swappable through `Builder::with_resolver()`, but by default
@@ -74,6 +95,8 @@ crypto implementations when available.
 |                                    448 |                    |                    |
 |       P-256<sup>:checkered_flag:</sup> | :heavy_check_mark: |                    |
 |       P-521<sup>:checkered_flag:</sup> | :heavy_check_mark: |                    |
+|   MLKEM768<sup>:checkered_flag:</sup>  | :heavy_check_mark: |                    |
+|  MLKEM1024<sup>:checkered_flag:</sup>  | :heavy_check_mark: |                    |
 |                                 AESGCM | :heavy_check_mark: | :heavy_check_mark: |
 |                             ChaChaPoly | :heavy_check_mark: | :heavy_check_mark: |
 | XChaChaPoly<sup>:checkered_flag:</sup> | :heavy_check_mark: |                    |
@@ -84,8 +107,8 @@ crypto implementations when available.
 |      BLAKE3<sup>:checkered_flag:</sup> | :heavy_check_mark: |                    |
 
 > [!Note]
-> :checkered_flag: P-256, P-521, XChaChaPoly and BLAKE3 are not in the official specification of Noise, and thus need to
-> be enabled via the feature flags `use-p256`, `use-p521`, `use-xchacha20poly1305` and `use-blake3`, respectively.
+> :checkered_flag: P-256, P-521, XChaChaPoly, BLAKE3 and ML-KEM are not in the official specification of Noise, and thus need to be enabled
+> via the feature flags `use-p256`, `use-p521`, `use-xchacha20poly1305`, `use-blake3` and `use-mlkem`, respectively.
 
 ## `no_std` support and feature selection
 
@@ -104,6 +127,8 @@ To use a custom setup with `default-resolver`, enable your desired selection of 
 |     **DHs** | Curve25519                             | `use-curve25519`        |
 |             | P-256<sup>:checkered_flag:</sup>       | `use-p256`              |
 |             | P-521<sup>:checkered_flag:</sup>       | `use-p521`              |
+|    **KEMs** | ML-KEM-768<sup>:checkered_flag:</sup>  | `use-mlkem`             |
+|             | ML-KEM-1024<sup>:checkered_flag:</sup> | `use-mlkem`             |
 | **Ciphers** | AES-GCM                                | `use-aes-gcm`           |
 |             | ChaChaPoly                             | `use-chacha20poly1305`  |
 |             | XChaChaPoly<sup>:checkered_flag:</sup> | `use-xchacha20poly1305` |
@@ -114,7 +139,7 @@ To use a custom setup with `default-resolver`, enable your desired selection of 
 |             | BLAKE3<sup>:checkered_flag:</sup>      | `use-blake3`            |
 
 > [!Note]
-> :checkered_flag: P-256, P-521, XChaChaPoly and BLAKE3 are not in the official specification of Noise, but they are supported
+> :checkered_flag: P-256, P-521, XChaChaPoly, BLAKE3 and ML-KEM are not in the official specification of Noise, but they are supported
 > by Snow.
 
 ### Example configurations
