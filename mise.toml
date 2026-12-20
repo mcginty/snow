@@ -16,7 +16,7 @@ run = "cargo build"
 
 [tasks.lint]
 description = "Run clippy"
-run = "cargo +$CLIPPY_TOOLCHAIN clippy --workspace --all-targets --features 'snow/hfs snow/use-pqcrypto-kyber1024 snow/use-p256 snow/use-xchacha20poly1305 snow/use-blake3 snow/risky-raw-split snow/vector-tests' -- -Dwarnings"
+run = "cargo +$CLIPPY_TOOLCHAIN clippy --workspace --all-targets --features 'snow/use-p256 snow/use-xchacha20poly1305 snow/use-blake3 snow/risky-raw-split snow/vector-tests' -- -Dwarnings"
 
 [tasks.deny]
 description = "Check dependencies for advisories, licenses, bans, and sources"
@@ -40,4 +40,4 @@ run = "cargo check -p snow --lib --target thumbv6m-none-eabi --no-default-featur
 
 [tasks.check]
 description = "Check all targets compile"
-run = "cargo check --workspace --all-targets --features 'snow/hfs snow/use-pqcrypto-kyber1024 snow/use-p256 snow/use-blake3 snow/use-xchacha20poly1305'"
+run = "cargo check --workspace --all-targets --features 'snow/use-p256 snow/use-blake3 snow/use-xchacha20poly1305'"

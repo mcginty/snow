@@ -127,27 +127,6 @@ impl FromStr for HashChoice {
     }
 }
 
-/// One of the supported Kems provided for unstable HFS extension.
-#[cfg(feature = "hfs")]
-#[derive(PartialEq, Copy, Clone, Debug)]
-pub enum KemChoice {
-    /// The 1024-bit Kyber variant.
-    Kyber1024,
-}
-
-#[cfg(feature = "hfs")]
-impl FromStr for KemChoice {
-    type Err = Error;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        use self::KemChoice::*;
-        match s {
-            "Kyber1024" => Ok(Kyber1024),
-            _ => Err(PatternProblem::UnsupportedKemType.into()),
-        }
-    }
-}
-
 /// The set of choices (as specified in the Noise spec) that constitute a full protocol definition.
 ///
 /// See: [Chapter 8: Protocol names and modifiers](https://noiseprotocol.org/noise.html#protocol-names-and-modifiers).
@@ -172,9 +151,6 @@ pub struct NoiseParams {
     pub handshake: HandshakeChoice,
     /// The pattern's DH choice (e.g. `25519`).
     pub dh: DHChoice,
-    #[cfg(feature = "hfs")]
-    /// The pattern's KEM choice (e.g. `Kyber1024`).
-    pub kem: Option<KemChoice>,
     /// The pattern's cipher choice (e.g. `AESGCM`).
     pub cipher: CipherChoice,
     /// The pattern's hash choice (e.g. `SHA256`).
@@ -182,7 +158,6 @@ pub struct NoiseParams {
 }
 
 impl NoiseParams {
-    #[cfg(not(feature = "hfs"))]
     /// Construct a new `NoiseParams` via specifying enums directly.
     #[must_use]
     pub fn new(
@@ -195,27 +170,11 @@ impl NoiseParams {
     ) -> Self {
         NoiseParams { name, base, handshake, dh, cipher, hash }
     }
-
-    #[cfg(feature = "hfs")]
-    /// Construct a new NoiseParams via specifying enums directly.
-    #[must_use]
-    pub fn new(
-        name: String,
-        base: BaseChoice,
-        handshake: HandshakeChoice,
-        dh: DHChoice,
-        kem: Option<KemChoice>,
-        cipher: CipherChoice,
-        hash: HashChoice,
-    ) -> Self {
-        NoiseParams { name, base, handshake, dh, kem, cipher, hash }
-    }
 }
 
 impl FromStr for NoiseParams {
     type Err = Error;
 
-    #[cfg(not(feature = "hfs"))]
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let mut split = s.split('_');
         let params = NoiseParams::new(
@@ -230,41 +189,6 @@ impl FromStr for NoiseParams {
             return Err(PatternProblem::TooManyParameters.into());
         }
         Ok(params)
-    }
-
-    #[cfg(feature = "hfs")]
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let mut split = s.split('_').peekable();
-        let p = NoiseParams::new(
-            s.to_owned(),
-            split.next().ok_or(PatternProblem::TooFewParameters)?.parse()?,
-            split.next().ok_or(PatternProblem::TooFewParameters)?.parse()?,
-            split
-                .peek()
-                .ok_or(PatternProblem::TooFewParameters)?
-                .split('+')
-                .nth(0)
-                .ok_or(PatternProblem::TooFewParameters)?
-                .parse()?,
-            split
-                .next()
-                .ok_or(PatternProblem::TooFewParameters)?
-                .split_once('+')
-                .map(|x| x.1)
-                .map(str::parse)
-                .transpose()?,
-            split.next().ok_or(PatternProblem::TooFewParameters)?.parse()?,
-            split.next().ok_or(PatternProblem::TooFewParameters)?.parse()?,
-        );
-        if split.next().is_some() {
-            return Err(PatternProblem::TooManyParameters.into());
-        }
-
-        // Validate that a KEM is specified iff the hfs modifier is present
-        if p.handshake.is_hfs() != p.kem.is_some() {
-            return Err(PatternProblem::TooFewParameters.into());
-        }
-        Ok(p)
     }
 }
 

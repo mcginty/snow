@@ -29,17 +29,8 @@ use chacha20poly1305::{KeyInit as _, aead::AeadInOut as _};
 #[cfg(feature = "use-aes-gcm")]
 use aes_gcm::{Aes256Gcm, KeyInit as _, aead::AeadInOut as _};
 
-// PQ
-#[cfg(feature = "use-pqcrypto-kyber1024")]
-use crate::params::KemChoice;
-#[cfg(feature = "use-pqcrypto-kyber1024")]
-use crate::types::Kem;
 #[cfg(feature = "p256")]
 use p256::{self, Sec1Point, elliptic_curve::sec1::ToSec1Point};
-#[cfg(feature = "use-pqcrypto-kyber1024")]
-use pqcrypto_kyber::kyber1024;
-#[cfg(feature = "use-pqcrypto-kyber1024")]
-use pqcrypto_traits::kem::{Ciphertext, PublicKey, SecretKey, SharedSecret};
 
 use super::CryptoResolver;
 #[cfg(any(
@@ -125,13 +116,6 @@ impl CryptoResolver for DefaultResolver {
             _ => None,
         }
     }
-
-    #[cfg(feature = "use-pqcrypto-kyber1024")]
-    fn resolve_kem(&self, choice: &KemChoice) -> Option<Box<dyn Kem>> {
-        match *choice {
-            KemChoice::Kyber1024 => Some(Box::new(Kyber1024::default())),
-        }
-    }
 }
 
 /// Wraps x25519-dalek.
@@ -204,13 +188,6 @@ struct HashBLAKE2s {
 #[derive(Default)]
 struct HashBlake3 {
     hasher: blake3::Hasher,
-}
-
-/// Wraps `kyber1024`'s implementation
-#[cfg(feature = "use-pqcrypto-kyber1024")]
-struct Kyber1024 {
-    privkey: kyber1024::SecretKey,
-    pubkey: kyber1024::PublicKey,
 }
 
 #[cfg(feature = "use-curve25519")]
@@ -643,67 +620,6 @@ impl Hash for HashBlake3 {
     }
 }
 
-#[cfg(feature = "use-pqcrypto-kyber1024")]
-impl Default for Kyber1024 {
-    fn default() -> Self {
-        Kyber1024 {
-            pubkey: kyber1024::PublicKey::from_bytes(&[0; kyber1024::public_key_bytes()]).unwrap(),
-            privkey: kyber1024::SecretKey::from_bytes(&[0; kyber1024::secret_key_bytes()]).unwrap(),
-        }
-    }
-}
-
-#[cfg(feature = "use-pqcrypto-kyber1024")]
-impl Kem for Kyber1024 {
-    fn name(&self) -> &'static str {
-        "Kyber1024"
-    }
-
-    fn pub_len(&self) -> usize {
-        kyber1024::public_key_bytes()
-    }
-
-    fn ciphertext_len(&self) -> usize {
-        kyber1024::ciphertext_bytes()
-    }
-
-    fn shared_secret_len(&self) -> usize {
-        kyber1024::shared_secret_bytes()
-    }
-
-    fn generate(&mut self, _rng: &mut dyn Random) {
-        // PQClean uses their own random generator
-        let (pk, sk) = kyber1024::keypair();
-        self.pubkey = pk;
-        self.privkey = sk;
-    }
-
-    fn pubkey(&self) -> &[u8] {
-        self.pubkey.as_bytes()
-    }
-
-    fn encapsulate(
-        &self,
-        pubkey: &[u8],
-        shared_secret_out: &mut [u8],
-        ciphertext_out: &mut [u8],
-    ) -> Result<(usize, usize), Error> {
-        let public_key = kyber1024::PublicKey::from_bytes(pubkey).map_err(|_| Error::Kem)?;
-        let (shared_secret, ciphertext) = kyber1024::encapsulate(&public_key);
-        shared_secret_out.copy_from_slice(shared_secret.as_bytes());
-        ciphertext_out.copy_from_slice(ciphertext.as_bytes());
-        Ok((shared_secret.as_bytes().len(), ciphertext.as_bytes().len()))
-    }
-
-    fn decapsulate(&self, ciphertext: &[u8], shared_secret_out: &mut [u8]) -> Result<usize, Error> {
-        let kyber_ciphertext =
-            kyber1024::Ciphertext::from_bytes(ciphertext).map_err(|_| Error::Kem)?;
-        let shared_secret = kyber1024::decapsulate(&kyber_ciphertext, &self.privkey);
-        shared_secret_out.copy_from_slice(shared_secret.as_bytes());
-        Ok(shared_secret.as_bytes().len())
-    }
-}
-
 #[cfg(test)]
 #[allow(unused)]
 mod tests {
@@ -1020,53 +936,6 @@ mod tests {
                                  2fe2809c776f726b20696e2070726f67\
                                  726573732e2fe2809d";
         assert_eq!(hex::encode(&out[..ciphertext.len()]), desired_plaintext);
-    }
-
-    #[test]
-    #[cfg(feature = "use-pqcrypto-kyber1024")]
-    fn test_kyber1024() {
-        let mut rng = OsRng;
-        let mut kem_1 = Kyber1024::default();
-        let kem_2 = Kyber1024::default();
-
-        let mut shared_secret_1 = vec![0; kem_1.shared_secret_len()];
-        let mut shared_secret_2 = vec![0; kem_2.shared_secret_len()];
-        let mut ciphertext = vec![0; kem_1.ciphertext_len()];
-
-        kem_1.generate(&mut rng);
-        let (ss1_len, ct_len) =
-            kem_2.encapsulate(kem_1.pubkey(), &mut shared_secret_1, &mut ciphertext).unwrap();
-        let ss2_len = kem_1.decapsulate(&ciphertext, &mut shared_secret_2).unwrap();
-
-        assert_eq!(shared_secret_1, shared_secret_2);
-        assert_eq!(ss1_len, shared_secret_1.len());
-        assert_eq!(ss2_len, shared_secret_2.len());
-        assert_eq!(ss1_len, ss2_len);
-        assert_eq!(ct_len, ciphertext.len());
-    }
-
-    #[test]
-    #[cfg(feature = "use-pqcrypto-kyber1024")]
-    fn test_kyber1024_fail() {
-        let mut rng = OsRng;
-        let mut kem_1 = Kyber1024::default();
-        let kem_2 = Kyber1024::default();
-
-        let mut shared_secret_1 = vec![0; kem_1.shared_secret_len()];
-        let mut shared_secret_2 = vec![0; kem_2.shared_secret_len()];
-        let mut ciphertext = vec![0; kem_1.ciphertext_len()];
-        let mut bad_ciphertext = vec![0; kem_1.ciphertext_len()];
-
-        kem_1.generate(&mut rng);
-        let (ss1_len, ct_len) =
-            kem_2.encapsulate(kem_1.pubkey(), &mut shared_secret_1, &mut ciphertext).unwrap();
-        let ss2_len = kem_1.decapsulate(&bad_ciphertext, &mut shared_secret_2).unwrap();
-
-        assert_ne!(shared_secret_1, shared_secret_2);
-        assert_eq!(ss1_len, shared_secret_1.len());
-        assert_eq!(ss2_len, shared_secret_2.len());
-        assert_eq!(ss1_len, ss2_len);
-        assert_eq!(ct_len, ciphertext.len());
     }
 
     #[test]

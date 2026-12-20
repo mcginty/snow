@@ -41,11 +41,9 @@ ring-resolver = ["ring"]
 # at runtime.
 ring-accelerated = ["ring-resolver", "default-resolver", "use-blake2", "use-curve25519"]
 vector-tests = []
-hfs = []
 risky-raw-split = []
 
 # Backwards-compatibility aliases
-pqclean_kyber1024 = ["use-pqcrypto-kyber1024"]
 xchachapoly = ["use-xchacha20poly1305"]
 
 # Enable std features on dependencies if possible.
@@ -68,12 +66,6 @@ use-blake3 = ["blake3", "default-resolver"]
 use-sha2 = ["sha2", "default-resolver"]
 use-aes-gcm = ["aes-gcm", "default-resolver"]
 use-getrandom = ["getrandom", "default-resolver"]
-use-pqcrypto-kyber1024 = [
-    "pqcrypto-kyber",
-    "pqcrypto-traits",
-    "hfs",
-    "default-resolver",
-]
 use-p256 = ["p256", "default-resolver"]
 
 [badges]
@@ -93,9 +85,6 @@ blake3 = { version = "1.8", optional = true, default-features = false }
 sha2 = { version = "0.11", optional = true, default-features = false }
 curve25519-dalek = { version = "5.1", optional = true, default-features = false }
 p256 = { version = "0.14", default-features = false, features = ["ecdh"], optional = true }
-
-pqcrypto-kyber = { version = "0.8", optional = true }
-pqcrypto-traits = { version = "0.3", optional = true }
 
 # ring crypto provider
 ring = { version = "0.17.12", optional = true }

@@ -41,10 +41,6 @@ pub enum Error {
 
     /// RNG failed.
     Rng,
-
-    /// Key-encapsulation failed
-    #[cfg(feature = "hfs")]
-    Kem,
 }
 
 /// The various stages of initialization used to help identify
@@ -76,10 +72,6 @@ pub enum PatternProblem {
     /// Invalid modifier (e.g. `fallback`).
     /// Check that there are no typos and that any feature flags you might need are toggled
     UnsupportedModifier,
-    #[cfg(feature = "hfs")]
-    /// Invalid KEM type.
-    /// Check that there are no typos and that any feature flags you might need are toggled
-    UnsupportedKemType,
 }
 
 impl From<PatternProblem> for Error {
@@ -106,9 +98,6 @@ pub enum InitStage {
     GetCipherImpl,
     /// The hash implementation couldn't be initialized.
     GetHashImpl,
-    #[cfg(feature = "hfs")]
-    /// The KEM implementation couldn't be initialized.
-    GetKemImpl,
     /// The PSK position (specified in the pattern string) isn't valid for the given handshake type.
     ValidatePskPosition,
     /// The Builder already has set a value for this parameter, and overwrites are not allowed as
@@ -179,8 +168,6 @@ impl fmt::Display for Error {
             Error::Dh => write!(f, "diffie-hellman error"),
             Error::Decrypt => write!(f, "decrypt error"),
             Error::Rng => write!(f, "RNG error"),
-            #[cfg(feature = "hfs")]
-            Error::Kem => write!(f, "kem error"),
         }
     }
 }
