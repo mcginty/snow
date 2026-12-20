@@ -155,7 +155,6 @@ pub enum HandshakeModifier {
 
     /// Modify the base pattern to its "fallback" form
     Fallback,
-
 }
 
 impl FromStr for HandshakeModifier {
