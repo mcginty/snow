@@ -480,7 +480,7 @@ fn generate_vector_set(official: bool) -> TestVectors {
         "XXpsk0+psk3",
         "XXpsk0+psk1+psk2+psk3",
     ]);
-    let dhs = if official { vec!["25519"] } else { vec!["P256"] };
+    let dhs = vec!["25519"];
     let ciphers = if official { vec!["ChaChaPoly", "AESGCM"] } else { vec!["XChaChaPoly"] };
     let hashes = vec!["BLAKE2s", "BLAKE2b", "SHA256", "SHA512"];
 

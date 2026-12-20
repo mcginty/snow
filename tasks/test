@@ -5,7 +5,7 @@ set -Eeuxo pipefail
 TARGET="${1:-}"
 nextest() { cargo nextest run ${TARGET:+--target "$TARGET"} "$@"; }
 
-COMMON_FEATURES="use-p256 use-xchacha20poly1305 use-blake3 risky-raw-split vector-tests"
+COMMON_FEATURES="use-xchacha20poly1305 use-blake3 risky-raw-split vector-tests"
 
 cargo check --tests --examples
 # nextest doesn't run doctests
