@@ -340,16 +340,16 @@ impl P521 {
         copy_slices!(public_key.as_affine().x(), self.pubkey);
     }
 
-    /// Decode an x-coordinate-only public key.
-    ///
-    /// Either of the two points sharing this x-coordinate yields the same ECDH
-    /// x-coordinate, so the point is decompressed with an arbitrary (even) y.
-    /// Decompression rejects x values that are not less than the field prime or
-    /// that do not correspond to a point on the curve.
+    /// Decode a compact x-coordinate-only public key suitable for ECDH,
+    /// as described in the [`noise_update`](https://github.com/noiseprotocol/noise_update)
+    /// document and RFC 6090.
     fn decode_pubkey(pubkey: &[u8]) -> Result<p521::PublicKey, Error> {
         if pubkey.len() != P521_LEN {
             return Err(Error::Dh);
         }
+        // The `p521` crate has no x-coordinate-only decoding function, so
+        // we encode the x-coordinate as a SEC1 compressed point specified
+        // with an (arbitrarily) even y-coordinate (SEC1 prefix `0x02`).
         let mut compressed = [0_u8; 1 + P521_LEN];
         compressed[0] = 0x02;
         compressed[1..].copy_from_slice(pubkey);
