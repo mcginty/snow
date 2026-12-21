@@ -9,8 +9,6 @@
 An implementation of Trevor Perrin's [Noise Protocol](https://noiseprotocol.org/) that
 is designed to be Hard To Fuck Up™.
 
-🔥 **Warning** 🔥 This library has not received any formal audit.
-
 ## What's it look like?
 
 See `examples/simple.rs` for a more complete TCP client/server example.
@@ -47,6 +45,12 @@ Cryptographic providers are swappable through `Builder::with_resolver()`, but by
 it chooses select, artisanal pure-Rust implementations (see `Cargo.toml` for a quick
 overview).
 
+## Security
+
+Snow has received one [security audit by Trail of Bits](https://github.com/trailofbits/publications/blob/bf5f47b1b4a53560e36b81655142329751230883/reviews/2024-03-agilebits-snow-securityreview.pdf), finding only a few minor issues.
+
+These findings and any other future advisories may be found [on Snow's GitHub Security index](https://github.com/mcginty/snow/security).
+
 ### Other Providers
 
 #### ring
@@ -77,11 +81,11 @@ crypto implementations when available.
 |                                 SHA512 | :heavy_check_mark: | :heavy_check_mark: |
 |                                BLAKE2s | :heavy_check_mark: |                    |
 |                                BLAKE2b | :heavy_check_mark: |                    |
-|                                 BLAKE3 | :heavy_check_mark: |                    |
+|      BLAKE3<sup>:checkered_flag:</sup> | :heavy_check_mark: |                    |
 
 > [!Note]
-> :checkered_flag: P-256, P-521 and XChaChaPoly are not in the official specification of Noise, and thus need to be enabled
-> via the feature flags `use-p256`, `use-p521` and `use-xchacha20poly1305`, respectively.
+> :checkered_flag: P-256, P-521, XChaChaPoly and BLAKE3 are not in the official specification of Noise, and thus need to
+> be enabled via the feature flags `use-p256`, `use-p521`, `use-xchacha20poly1305` and `use-blake3`, respectively.
 
 ## `no_std` support and feature selection
 
@@ -110,7 +114,7 @@ To use a custom setup with `default-resolver`, enable your desired selection of 
 |             | BLAKE3<sup>:checkered_flag:</sup>      | `use-blake3`            |
 
 > [!Note]
-> :checkered_flag: XChaChaPoly, P-256 and P-521 are not in the official specification of Noise, but they are supported
+> :checkered_flag: P-256, P-521, XChaChaPoly and BLAKE3 are not in the official specification of Noise, but they are supported
 > by Snow.
 
 ### Example configurations
@@ -141,14 +145,11 @@ features = [
 ### `getrandom` support
 
 Most crypto implementations supported by `default-resolver` will require
-[`getrandom`](getrandom).
+[`getrandom`](https://crates.io/crates/getrandom).
 
 If your target platform is not directly supported
 you might have to provide a custom implementation in your crate root.
-Check out their [documentation](getrandom-custom) for details.
-
-[getrandom]: https://crates.io/crates/getrandom
-[getrandom-custom]: https://docs.rs/getrandom/0.2.15/getrandom/macro.register_custom_getrandom.html
+Check out their [documentation](https://docs.rs/getrandom/0.2.15/getrandom/macro.register_custom_getrandom.html) for details.
 
 ## License
 

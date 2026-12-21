@@ -1,10 +1,6 @@
 #[cfg(feature = "risky-raw-split")]
 use crate::constants::{CIPHERKEYLEN, MAXHASHLEN};
-#[cfg(feature = "hfs")]
-use crate::constants::{MAXKEMCTLEN, MAXKEMPUBLEN, MAXKEMSSLEN};
 use crate::symmetricstate::SymmetricStateCheckpoint;
-#[cfg(feature = "hfs")]
-use crate::types::Kem;
 use crate::{
     cipherstate::{CipherState, CipherStates},
     constants::{MAXDHLEN, MAXMSGLEN, PSKLEN, TAGLEN},
@@ -41,10 +37,6 @@ pub struct HandshakeState {
     pub(crate) initiator: bool,
     pub(crate) params: NoiseParams,
     pub(crate) psks: [Option<[u8; PSKLEN]>; 10],
-    #[cfg(feature = "hfs")]
-    pub(crate) kem: Option<Box<dyn Kem>>,
-    #[cfg(feature = "hfs")]
-    pub(crate) kem_re: Option<[u8; MAXKEMPUBLEN]>,
     pub(crate) my_turn: bool,
     pub(crate) message_patterns: MessagePatterns,
     pub(crate) pattern_position: usize,
@@ -53,8 +45,6 @@ pub struct HandshakeState {
 struct HandshakeCheckpoint {
     rs: Toggle<[u8; MAXDHLEN]>,
     re: Toggle<[u8; MAXDHLEN]>,
-    #[cfg(feature = "hfs")]
-    kem_re: Option<[u8; MAXKEMPUBLEN]>,
     symmetric_state: SymmetricStateCheckpoint,
 }
 
@@ -152,10 +142,6 @@ impl HandshakeState {
             initiator,
             params,
             psks: *psks,
-            #[cfg(feature = "hfs")]
-            kem: None,
-            #[cfg(feature = "hfs")]
-            kem_re: None,
             my_turn: initiator,
             message_patterns: tokens.msg_patterns,
             pattern_position: 0,
@@ -168,11 +154,6 @@ impl HandshakeState {
 
     pub(crate) fn pub_len(&self) -> usize {
         self.s.pub_len()
-    }
-
-    #[cfg(feature = "hfs")]
-    pub(crate) fn set_kem(&mut self, kem: Box<dyn Kem>) {
-        self.kem = Some(kem);
     }
 
     fn dh(&self, token: DhToken) -> Result<[u8; MAXDHLEN], Error> {
@@ -286,43 +267,6 @@ impl HandshakeState {
                     let dh_out = self.dh(t)?;
                     self.symmetricstate.mix_key(&dh_out[..self.dh_len()]);
                 },
-                #[cfg(feature = "hfs")]
-                Token::E1 => {
-                    let kem = self.kem.as_mut().ok_or(Error::Input)?;
-                    let tag_len = if self.symmetricstate.has_key() { TAGLEN } else { 0 };
-                    if byte_index + kem.pub_len() + tag_len > message.len() {
-                        return Err(Error::Input);
-                    }
-
-                    kem.generate(&mut *self.rng);
-                    byte_index += self
-                        .symmetricstate
-                        .encrypt_and_mix_hash(kem.pubkey(), &mut message[byte_index..])?;
-                },
-                #[cfg(feature = "hfs")]
-                Token::Ekem1 => {
-                    let kem = self.kem.as_mut().unwrap();
-                    let mut kem_output_buf = [0; MAXKEMSSLEN];
-                    let mut ciphertext_buf = [0; MAXKEMCTLEN];
-
-                    let tag_len = if self.symmetricstate.has_key() { TAGLEN } else { 0 };
-                    if byte_index + kem.ciphertext_len() + tag_len > message.len() {
-                        return Err(Error::Input);
-                    }
-
-                    let kem_output = &mut kem_output_buf[..kem.shared_secret_len()];
-                    let ciphertext = &mut ciphertext_buf[..kem.ciphertext_len()];
-                    let pubkey = &self.kem_re.as_ref().unwrap()[..kem.pub_len()];
-                    if kem.encapsulate(pubkey, kem_output, ciphertext).is_err() {
-                        return Err(Error::Kem);
-                    }
-
-                    byte_index += self.symmetricstate.encrypt_and_mix_hash(
-                        &ciphertext[..kem.ciphertext_len()],
-                        &mut message[byte_index..],
-                    )?;
-                    self.symmetricstate.mix_key(&kem_output[..kem.shared_secret_len()]);
-                },
             }
         }
 
@@ -420,37 +364,6 @@ impl HandshakeState {
                 Token::Dh(t) => {
                     let dh_out = self.dh(t)?;
                     self.symmetricstate.mix_key(&dh_out[..self.dh_len()]);
-                },
-                #[cfg(feature = "hfs")]
-                Token::E1 => {
-                    let kem = self.kem.as_ref().ok_or(Error::Kem)?;
-                    let read_len =
-                        kem.pub_len() + if self.symmetricstate.has_key() { TAGLEN } else { 0 };
-                    if ptr.len() < read_len {
-                        return Err(Error::Input);
-                    }
-                    let mut kem_re = [0; MAXKEMPUBLEN];
-                    self.symmetricstate
-                        .decrypt_and_mix_hash(&ptr[..read_len], &mut kem_re[..kem.pub_len()])?;
-                    self.kem_re = Some(kem_re);
-                    ptr = &ptr[read_len..];
-                },
-                #[cfg(feature = "hfs")]
-                Token::Ekem1 => {
-                    let kem = self.kem.as_ref().unwrap();
-                    let read_len = kem.ciphertext_len()
-                        + if self.symmetricstate.has_key() { TAGLEN } else { 0 };
-                    if ptr.len() < read_len {
-                        return Err(Error::Input);
-                    }
-                    let mut ciphertext_buf = [0; MAXKEMCTLEN];
-                    let ciphertext = &mut ciphertext_buf[..kem.ciphertext_len()];
-                    self.symmetricstate.decrypt_and_mix_hash(&ptr[..read_len], ciphertext)?;
-                    let mut kem_output_buf = [0; MAXKEMSSLEN];
-                    let kem_output = &mut kem_output_buf[..kem.shared_secret_len()];
-                    kem.decapsulate(ciphertext, kem_output)?;
-                    self.symmetricstate.mix_key(&kem_output[..kem.shared_secret_len()]);
-                    ptr = &ptr[read_len..];
                 },
             }
         }
@@ -563,8 +476,6 @@ impl Checkpoint<HandshakeCheckpoint> for HandshakeState {
         HandshakeCheckpoint {
             rs: self.rs,
             re: self.re,
-            #[cfg(feature = "hfs")]
-            kem_re: self.kem_re,
             symmetric_state: self.symmetricstate.checkpoint(),
         }
     }
@@ -572,11 +483,6 @@ impl Checkpoint<HandshakeCheckpoint> for HandshakeState {
     fn restore(&mut self, checkpoint: HandshakeCheckpoint) {
         self.rs = checkpoint.rs;
         self.re = checkpoint.re;
-        #[cfg(feature = "hfs")]
-        {
-            self.kem_re = checkpoint.kem_re;
-        }
-
         self.symmetricstate.restore(checkpoint.symmetric_state);
     }
 }

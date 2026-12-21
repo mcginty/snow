@@ -6,9 +6,6 @@ TARGET="${1:-}"
 nextest() { cargo nextest run ${TARGET:+--target "$TARGET"} "$@"; }
 
 COMMON_FEATURES="use-p256 use-xchacha20poly1305 use-blake3 risky-raw-split vector-tests"
-if ! rustc -vV | grep 'host: .*windows' &> /dev/null; then
-    COMMON_FEATURES="hfs use-pqcrypto-kyber1024 $COMMON_FEATURES"
-fi
 
 cargo check --tests --examples
 # nextest doesn't run doctests

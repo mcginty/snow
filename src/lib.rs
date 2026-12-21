@@ -88,9 +88,10 @@
 //! |     SHA512               | ✔️               | ✔️                 |
 //! |    BLAKE2s               | ✔️               |                    |
 //! |    BLAKE2b               | ✔️               |                    |
+//! |     BLAKE3<sup>🏁</sup>  | ✔️               |                    |
 //!
-//! 🏁 P-256, P-521 and XChaChaPoly are not in the official specification of Noise, and thus need to be enabled
-//! via the feature flags `use-p256`, `use-p521` and `use-xchacha20poly1305`, respectively.
+//! 🏁 P-256, P-521, XChaChaPoly and BLAKE3 are not in the official specification of Noise, and thus need to be
+//! enabled via the feature flags `use-p256`, `use-p521`, `use-xchacha20poly1305` and `use-blake3`, respectively.
 //!
 //! ## `no_std` support and feature selection
 //!
@@ -116,8 +117,9 @@
 //! |             | SHA-512                    | `use-sha2`             |
 //! |             | BLAKE2s                    | `use-blake2`           |
 //! |             | BLAKE2b                    | `use-blake2`           |
+//! |             | BLAKE3<sup>:🏁:</sup>      | `use-blake3`           |
 //!
-//! 🏁 XChaChaPoly, P-256 and P-521 are not in the official specification of Noise, but they are supported
+//! 🏁 P-256, P-521, XChaChaPoly and BLAKE3 are not in the official specification of Noise, but they are supported
 //! by Snow.
 
 #![warn(missing_docs)]

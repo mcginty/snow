@@ -199,33 +199,6 @@ fn test_Xpsk0_expected_value() -> TestResult {
 }
 
 #[test]
-#[cfg(feature = "hfs")]
-#[cfg(feature = "use-pqcrypto-kyber1024")]
-fn test_NNhfs_sanity_session() -> TestResult {
-    // Due to how PQClean is implemented, we cannot do deterministic testing of the protocol.
-    // Instead, we will see if the protocol runs smoothly.
-    let params: NoiseParams = "Noise_NNhfs_25519+Kyber1024_ChaChaPoly_SHA256".parse()?;
-    let mut h_i = Builder::new(params.clone()).build_initiator()?;
-    let mut h_r = Builder::new(params).build_responder()?;
-
-    let mut buffer_msg = [0_u8; 4096];
-    let mut buffer_out = [0_u8; 4096];
-    let len = h_i.write_message(b"abc", &mut buffer_msg)?;
-    h_r.read_message(&buffer_msg[..len], &mut buffer_out)?;
-
-    let len = h_r.write_message(b"defg", &mut buffer_msg)?;
-    h_i.read_message(&buffer_msg[..len], &mut buffer_out)?;
-
-    let mut h_i = h_i.into_transport_mode()?;
-    let mut h_r = h_r.into_transport_mode()?;
-
-    let len = h_i.write_message(b"hack the planet", &mut buffer_msg)?;
-    let len = h_r.read_message(&buffer_msg[..len], &mut buffer_out)?;
-    assert_eq!(&buffer_out[..len], b"hack the planet");
-    Ok(())
-}
-
-#[test]
 fn test_XXpsk0_expected_value() -> TestResult {
     let params: NoiseParams = "Noise_XXpsk0_25519_ChaChaPoly_SHA256".parse()?;
     let mut h_i = Builder::new(params.clone())
@@ -994,79 +967,6 @@ fn test_write_message_allows_max_len_unencrypted_message() -> TestResult {
     let len = h_r.read_message(&msg[..len], &mut payload)?;
     assert_eq!(&payload[..len], &max_payload[..]);
     Ok(())
-}
-
-/// Same recovery guarantee for hybrid forward secrecy: the read fails after
-/// `e1` was processed (so `kem_re` is set), and a retry must still complete the
-/// handshake.
-#[test]
-#[cfg(feature = "hfs")]
-#[cfg(feature = "use-pqcrypto-kyber1024")]
-fn test_checkpointing_hfs_failed_read_recovers() -> TestResult {
-    let params: NoiseParams = "Noise_NNhfs_25519+Kyber1024_ChaChaPoly_SHA256".parse()?;
-    let mut h_i = Builder::new(params.clone()).build_initiator()?;
-    let mut h_r = Builder::new(params).build_responder()?;
-    let mut msg = [0_u8; 4096];
-    let mut payload = [0_u8; 4096];
-
-    // -> e, e1
-    let len = h_i.write_message(b"payload", &mut msg)?;
-    let mut too_small = [0_u8; 2];
-    assert!(h_r.read_message(&msg[..len], &mut too_small).is_err());
-    let len = h_r.read_message(&msg[..len], &mut payload)?;
-    assert_eq!(&payload[..len], b"payload");
-
-    // <- e, ee, ekem1
-    let len = h_r.write_message(&[], &mut msg)?;
-    h_i.read_message(&msg[..len], &mut payload)?;
-
-    assert_transport_works(h_i, h_r)
-}
-
-#[test]
-#[cfg(feature = "hfs")]
-#[cfg(feature = "use-pqcrypto-kyber1024")]
-fn test_hfs_write_message_short_buffer_errors_instead_of_panicking() -> TestResult {
-    const DH_LEN: usize = 32;
-    const KYBER1024_PUB_LEN: usize = 1568;
-    const KYBER1024_CT_LEN: usize = 1568;
-    const TAG_LEN: usize = 16;
-
-    let params: NoiseParams = "Noise_NNhfs_25519+Kyber1024_ChaChaPoly_SHA256".parse()?;
-    let mut h_i = Builder::new(params.clone()).build_initiator()?;
-    let mut h_r = Builder::new(params).build_responder()?;
-    let mut msg = vec![0_u8; 4096];
-    let mut payload = vec![0_u8; 4096];
-
-    // -> e, e1 (no key yet, so e1 is not encrypted): exactly DH_LEN + KYBER1024_PUB_LEN.
-    let msg1_len = DH_LEN + KYBER1024_PUB_LEN;
-    for short in [KYBER1024_PUB_LEN, msg1_len - 1] {
-        let mut buf = vec![0_u8; short];
-        assert!(
-            matches!(h_i.write_message(&[], &mut buf), Err(Error::Input)),
-            "{short}-byte buffer for message 1 should be rejected"
-        );
-    }
-    let mut exact = vec![0_u8; msg1_len];
-    let len = h_i.write_message(&[], &mut exact)?;
-    assert_eq!(len, msg1_len);
-    h_r.read_message(&exact[..len], &mut payload)?;
-
-    // <- e, ee, ekem1 (keyed): DH_LEN + KYBER1024_CT_LEN + TAG_LEN, then the payload tag.
-    let msg2_len = DH_LEN + KYBER1024_CT_LEN + TAG_LEN + TAG_LEN;
-    let ekem1_len = DH_LEN + KYBER1024_CT_LEN;
-    for short in [ekem1_len, ekem1_len + TAG_LEN - 1, msg2_len - 1] {
-        let mut buf = vec![0_u8; short];
-        assert!(
-            matches!(h_r.write_message(&[], &mut buf), Err(Error::Input)),
-            "{short}-byte buffer for message 2 should be rejected"
-        );
-    }
-    let len = h_r.write_message(&[], &mut msg)?;
-    assert_eq!(len, msg2_len);
-    h_i.read_message(&msg[..len], &mut payload)?;
-
-    assert_transport_works(h_i, h_r)
 }
 
 #[test]
