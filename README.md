@@ -72,6 +72,7 @@ crypto implementations when available.
 |                                 CSPRNG | :heavy_check_mark: | :heavy_check_mark: |
 |                                  25519 | :heavy_check_mark: | :heavy_check_mark: |
 |                                    448 |                    |                    |
+|       P-256<sup>:checkered_flag:</sup> | :heavy_check_mark: |                    |
 |                                 AESGCM | :heavy_check_mark: | :heavy_check_mark: |
 |                             ChaChaPoly | :heavy_check_mark: | :heavy_check_mark: |
 | XChaChaPoly<sup>:checkered_flag:</sup> | :heavy_check_mark: |                    |
@@ -82,8 +83,8 @@ crypto implementations when available.
 |      BLAKE3<sup>:checkered_flag:</sup> | :heavy_check_mark: |                    |
 
 > [!Note]
-> :checkered_flag: XChaChaPoly and BLAKE3 are not in the official specification of Noise, and thus need to be enabled
-> via the feature flags `use-xchacha20poly1305` and `use-blake3`, respectively.
+> :checkered_flag: P-256, XChaChaPoly and BLAKE3 are not in the official specification of Noise, and thus need to be
+> enabled via the feature flags `use-p256`, `use-xchacha20poly1305` and `use-blake3`, respectively.
 
 ## `no_std` support and feature selection
 
@@ -100,6 +101,7 @@ To use a custom setup with `default-resolver`, enable your desired selection of 
 |             | Primitive                              | Feature flag            |
 | ----------: | :------------------------------------- | :---------------------- |
 |     **DHs** | Curve25519                             | `use-curve25519`        |
+|             | P-256<sup>:checkered_flag:</sup>       | `use-p256`              |
 | **Ciphers** | AES-GCM                                | `use-aes-gcm`           |
 |             | ChaChaPoly                             | `use-chacha20poly1305`  |
 |             | XChaChaPoly<sup>:checkered_flag:</sup> | `use-xchacha20poly1305` |
@@ -110,7 +112,7 @@ To use a custom setup with `default-resolver`, enable your desired selection of 
 |             | BLAKE3<sup>:checkered_flag:</sup>      | `use-blake3`            |
 
 > [!Note]
-> :checkered_flag: XChaChaPoly and BLAKE3 are not in the official specification of Noise, but they are supported
+> :checkered_flag: P-256, XChaChaPoly and BLAKE3 are not in the official specification of Noise, but they are supported
 > by Snow.
 
 ### Example configurations
