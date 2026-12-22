@@ -436,9 +436,10 @@ fn flynn_vectors_are_unmodified() {
 
 #[test]
 fn flynn_vectors() {
-    // All 120 vectors for ML-KEM alone. The rest are P-384 and P-521 hybrids, which the default
-    // resolver lacks.
-    assert_eq!(check_file(FLYNN_VECTORS_PATH), (120, 240));
+    // 120 vectors each for ML-KEM alone, P-384 hybrids and P-521 hybrids. The default resolver
+    // has no P-384, and has P-521 only with its feature.
+    let expected = if cfg!(feature = "p521") { (240, 120) } else { (120, 240) };
+    assert_eq!(check_file(FLYNN_VECTORS_PATH), expected);
 }
 
 /// Check that a file holds exactly what snow generates, creating it if it doesn't exist, and that

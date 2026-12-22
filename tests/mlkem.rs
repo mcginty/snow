@@ -26,8 +26,22 @@ const PATTERNS: &[(&str, usize)] = &[
     ("IX1", 3),
 ];
 
-/// Both ML-KEM parameter sets, alone and with the DH function the default resolver has.
-const KEMS: &[&str] = &["MLKEM768", "MLKEM1024", "MLKEM768+25519", "MLKEM1024+25519"];
+/// Both ML-KEM parameter sets, alone and with each DH function the default resolver has.
+const KEMS: &[&str] = &[
+    "MLKEM768",
+    "MLKEM1024",
+    "MLKEM768+25519",
+    "MLKEM1024+25519",
+    // Not in the draft, but any DH function can be half of a hybrid.
+    #[cfg(feature = "p256")]
+    "MLKEM768+P256",
+    #[cfg(feature = "p256")]
+    "MLKEM1024+P256",
+    #[cfg(feature = "p521")]
+    "MLKEM768+P521",
+    #[cfg(feature = "p521")]
+    "MLKEM1024+P521",
+];
 
 /// ML-KEM-768 public key and ciphertext lengths.
 const KEY_768: usize = 1184;
@@ -186,6 +200,10 @@ fn key_lengths() {
         ("MLKEM1024", 1568, 64),
         ("MLKEM768+25519", 1184 + 32, 64 + 32),
         ("MLKEM1024+25519", 1568 + 32, 64 + 32),
+        #[cfg(feature = "p256")]
+        ("MLKEM1024+P256", 1568 + 65, 64 + 32),
+        #[cfg(feature = "p521")]
+        ("MLKEM1024+P521", 1568 + 66, 64 + 66),
     ] {
         let params: NoiseParams = format!("Noise_NNmlkem_{kem}_ChaChaPoly_SHA256").parse().unwrap();
         let keypair = Builder::new(params).generate_keypair().unwrap();
