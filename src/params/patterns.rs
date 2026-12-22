@@ -305,6 +305,7 @@ impl From<(PremessagePatterns, PremessagePatterns, MessagePatterns)> for Pattern
     }
 }
 impl Patterns {
+    #[cfg(feature = "mlkem")]
     fn has_ss(&self) -> bool {
         self.2.iter().any(|msg| msg.contains(&Dh(Ss)))
     }

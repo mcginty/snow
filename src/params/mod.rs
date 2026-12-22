@@ -50,7 +50,7 @@ pub enum DHChoice {
     /// The P-521 elliptic curve.
     P521,
     /// No DH function at all: an "mlkem" protocol that names only a KEM (e.g. `MLKEM768`), and
-    /// not a hybrid of a KEM and a DH function (e.g. `MLKEM768+25519`).
+    /// not a hybrid of a KEM and a DH function (e.g. `MLKEM768+P521`).
     #[cfg(feature = "mlkem")]
     NoDh,
 }
