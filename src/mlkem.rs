@@ -19,7 +19,7 @@ use subtle::ConstantTimeEq;
 use crate::{
     cipherstate::{CipherState, CipherStates},
     constants::{
-        MAXDHLEN, MAXKEMCTLEN, MAXKEMPUBLEN, MAXKEMSSLEN, MAXMSGLEN, NONCELEN, PSKLEN, TAGLEN,
+        MAXKEMCTLEN, MAXKEMPUBLEN, MAXKEMSSLEN, MAXMSGLEN, MAXPUBLEN, NONCELEN, PSKLEN, TAGLEN,
     },
     error::{Error, InitStage, StateProblem},
     handshakestate::HandshakeState,
@@ -272,7 +272,7 @@ impl HandshakeState {
         let tokens = HandshakeTokens::try_from(&params.handshake)?;
         let pub_len = keys.pub_len();
 
-        let mut rs = Toggle::off([0_u8; MAXDHLEN]);
+        let mut rs = Toggle::off([0_u8; MAXPUBLEN]);
         if let Some(key) = remote_static {
             keys.e.validate_pubkey(key)?;
             rs[..pub_len].copy_from_slice(key);
@@ -310,7 +310,7 @@ impl HandshakeState {
             e: Toggle::off(Box::new(NoDh)),
             fixed_ephemeral,
             rs,
-            re: Toggle::off([0_u8; MAXDHLEN]),
+            re: Toggle::off([0_u8; MAXPUBLEN]),
             initiator,
             params,
             psks: *psks,

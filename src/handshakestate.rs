@@ -3,7 +3,7 @@ use crate::constants::{CIPHERKEYLEN, MAXHASHLEN};
 use crate::symmetricstate::SymmetricStateCheckpoint;
 use crate::{
     cipherstate::{CipherState, CipherStates},
-    constants::{MAXDHLEN, MAXMSGLEN, PSKLEN, TAGLEN},
+    constants::{MAXDHLEN, MAXMSGLEN, MAXPUBLEN, PSKLEN, TAGLEN},
     error::{Error, InitStage, StateProblem},
     params::{DhToken, HandshakeTokens, MessagePatterns, NoiseParams, Token},
     stateless_transportstate::StatelessTransportState,
@@ -32,8 +32,8 @@ pub struct HandshakeState {
     pub(crate) s: Toggle<Box<dyn Dh>>,
     pub(crate) e: Toggle<Box<dyn Dh>>,
     pub(crate) fixed_ephemeral: bool,
-    pub(crate) rs: Toggle<[u8; MAXDHLEN]>,
-    pub(crate) re: Toggle<[u8; MAXDHLEN]>,
+    pub(crate) rs: Toggle<[u8; MAXPUBLEN]>,
+    pub(crate) re: Toggle<[u8; MAXPUBLEN]>,
     pub(crate) initiator: bool,
     pub(crate) params: NoiseParams,
     pub(crate) psks: [Option<[u8; PSKLEN]>; 10],
@@ -46,14 +46,14 @@ pub struct HandshakeState {
 }
 
 struct HandshakeCheckpoint {
-    rs: Toggle<[u8; MAXDHLEN]>,
-    re: Toggle<[u8; MAXDHLEN]>,
+    rs: Toggle<[u8; MAXPUBLEN]>,
+    re: Toggle<[u8; MAXPUBLEN]>,
     symmetric_state: SymmetricStateCheckpoint,
 }
 
 impl HandshakeState {
     #[allow(clippy::too_many_arguments)]
-    // The "mlkem" feature enlarges MAXDHLEN so that these buffers can hold KEM public keys.
+    // The "mlkem" feature enlarges MAXPUBLEN so that these buffers can hold KEM public keys.
     #[cfg_attr(feature = "mlkem", allow(clippy::large_types_passed_by_value))]
     pub(crate) fn new(
         rng: Box<dyn Random>,
@@ -62,8 +62,8 @@ impl HandshakeState {
         s: Toggle<Box<dyn Dh>>,
         e: Toggle<Box<dyn Dh>>,
         fixed_ephemeral: bool,
-        rs: Toggle<[u8; MAXDHLEN]>,
-        re: Toggle<[u8; MAXDHLEN]>,
+        rs: Toggle<[u8; MAXPUBLEN]>,
+        re: Toggle<[u8; MAXPUBLEN]>,
         initiator: bool,
         params: NoiseParams,
         psks: &[Option<[u8; PSKLEN]>; 10],

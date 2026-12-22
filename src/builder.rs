@@ -5,7 +5,7 @@ use alloc::{boxed::Box, vec, vec::Vec};
 
 use crate::{
     cipherstate::{CipherState, CipherStates},
-    constants::{MAXDHLEN, PSKLEN},
+    constants::{MAXDHLEN, MAXPUBLEN, PSKLEN},
     error::{Error, InitStage, Prerequisite},
     handshakestate::HandshakeState,
     params::NoiseParams,
@@ -259,7 +259,7 @@ impl<'builder> Builder<'builder> {
         }
         let e = Toggle::off(e_dh);
 
-        let mut rs_buf = [0_u8; MAXDHLEN];
+        let mut rs_buf = [0_u8; MAXPUBLEN];
         let rs = match self.rs {
             Some(v) => {
                 rs_buf[..v.len()].copy_from_slice(v);
@@ -268,7 +268,7 @@ impl<'builder> Builder<'builder> {
             None => Toggle::off(rs_buf),
         };
 
-        let re = Toggle::off([0_u8; MAXDHLEN]);
+        let re = Toggle::off([0_u8; MAXPUBLEN]);
 
         let mut psks = [None::<[u8; PSKLEN]>; 10];
         for (i, psk) in self.psks.iter().enumerate() {
@@ -338,7 +338,7 @@ impl<'builder> Builder<'builder> {
 
         if matches!(self.s, Some(k) if k.len() != s_key.priv_len())
             || matches!(self.e_fixed, Some(k) if k.len() != e_key.priv_len())
-            || matches!(self.rs, Some(k) if k.len() != s_key.pub_len() || k.len() > MAXDHLEN)
+            || matches!(self.rs, Some(k) if k.len() != s_key.pub_len() || k.len() > MAXPUBLEN)
         {
             return Err(InitStage::ValidateKeyLengths.into());
         }

@@ -1,6 +1,6 @@
 use crate::{
     cipherstate::CipherStates,
-    constants::{CIPHERKEYLEN, MAXDHLEN, MAXMSGLEN, TAGLEN},
+    constants::{CIPHERKEYLEN, MAXMSGLEN, MAXPUBLEN, TAGLEN},
     error::{Error, StateProblem},
     handshakestate::HandshakeState,
     params::HandshakePattern,
@@ -17,7 +17,7 @@ pub struct TransportState {
     cipherstates: CipherStates,
     pattern: HandshakePattern,
     pub_len: usize,
-    rs: Toggle<[u8; MAXDHLEN]>,
+    rs: Toggle<[u8; MAXPUBLEN]>,
     initiator: bool,
 }
 
