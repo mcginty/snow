@@ -333,7 +333,7 @@ impl<'builder> Builder<'builder> {
 
         if matches!(self.s, Some(k) if k.len() != s_key.priv_len())
             || matches!(self.e_fixed, Some(k) if k.len() != e_key.priv_len())
-            || matches!(self.rs, Some(k) if k.len() != s_key.pub_len() || k.len() > MAXPUBLEN)
+            || matches!(self.rs, Some(k) if k.len() != s_key.pub_len())
         {
             return Err(InitStage::ValidateKeyLengths.into());
         }

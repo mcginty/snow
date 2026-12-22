@@ -28,11 +28,10 @@ pub const MAXDHLEN: usize = {
 
 /// Largest public key that a handshake can carry, which is the size of the remote key buffers.
 /// With the "mlkem" modifier, the `e` and `s` tokens carry KEM public keys.
-pub const MAXPUBLEN: usize = max(MAXDHLEN, when(cfg!(feature = "mlkem"), MAXKEMPUBLEN));
+/// The largest are those of ML-KEM-1024, with room for the DH half of a hybrid.
+pub const MAXPUBLEN: usize = when(cfg!(feature = "mlkem"), 1568) + MAXDHLEN;
 
-// The limits below are those of ML-KEM-1024, with room for the DH half of a hybrid.
-/// Largest public key for the "mlkem" modifier.
-pub const MAXKEMPUBLEN: usize = 1568 + MAXDHLEN;
+// The limits below are also those of ML-KEM-1024 and the DH half of a hybrid.
 /// Largest ciphertext for the "mlkem" modifier. The DH half is a public key.
 #[cfg(feature = "mlkem")]
 pub const MAXKEMCTLEN: usize = 1568 + MAXDHLEN;

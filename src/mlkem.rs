@@ -18,9 +18,7 @@ use subtle::ConstantTimeEq;
 
 use crate::{
     cipherstate::{CipherState, CipherStates},
-    constants::{
-        MAXKEMCTLEN, MAXKEMPUBLEN, MAXKEMSSLEN, MAXMSGLEN, MAXPUBLEN, NONCELEN, PSKLEN, TAGLEN,
-    },
+    constants::{MAXKEMCTLEN, MAXKEMSSLEN, MAXMSGLEN, MAXPUBLEN, NONCELEN, PSKLEN, TAGLEN},
     error::{Error, InitStage, StateProblem},
     handshakestate::HandshakeState,
     params::{HandshakeTokens, NoiseParams, Token},
@@ -205,7 +203,7 @@ pub(crate) struct MlkemKeys {
 impl MlkemKeys {
     pub(crate) fn new(s: Toggle<KemKey>, e: KemKey, encapsulator: KemKey) -> Result<Self, Error> {
         // The handshake code uses fixed-size buffers, so bound what a custom resolver returns.
-        if e.pub_len() > MAXKEMPUBLEN
+        if e.pub_len() > MAXPUBLEN
             || e.ciphertext_len() > MAXKEMCTLEN
             || e.shared_secret_len() > MAXKEMSSLEN
         {
