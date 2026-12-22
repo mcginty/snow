@@ -1,10 +1,7 @@
 use core::fmt::Debug;
 
-// Only `Builder::new` needs `Box`, and it needs a default resolver.
-#[cfg(all(not(feature = "std"), feature = "default-resolver"))]
-use alloc::boxed::Box;
 #[cfg(not(feature = "std"))]
-use alloc::{vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 
 use crate::{
     cipherstate::{CipherState, CipherStates},
@@ -13,6 +10,7 @@ use crate::{
     handshakestate::HandshakeState,
     params::NoiseParams,
     resolvers::BoxedCryptoResolver,
+    types::{Hash, Random},
     utils::Toggle,
 };
 use subtle::ConstantTimeEq;
@@ -66,6 +64,14 @@ pub struct Builder<'builder> {
     rs: Option<&'builder [u8]>,
     psks: [Option<&'builder [u8; 32]>; MAX_PSKS],
     plog: Option<&'builder [u8]>,
+}
+
+/// What every handshake needs apart from its key pairs.
+struct Primitives {
+    rng: Box<dyn Random>,
+    hash: Box<dyn Hash>,
+    handshake_cipherstate: CipherState,
+    cipherstates: CipherStates,
 }
 
 impl Debug for Builder<'_> {
@@ -226,18 +232,10 @@ impl<'builder> Builder<'builder> {
             return self.build_mlkem(initiator);
         }
 
-        let rng = self.resolver.resolve_rng().ok_or(InitStage::GetRngImpl)?;
-        let cipher =
-            self.resolver.resolve_cipher(&self.params.cipher).ok_or(InitStage::GetCipherImpl)?;
-        let hash = self.resolver.resolve_hash(&self.params.hash).ok_or(InitStage::GetHashImpl)?;
+        let Primitives { rng, hash, handshake_cipherstate, cipherstates } =
+            self.resolve_primitives()?;
         let mut s_dh = self.resolver.resolve_dh(&self.params.dh).ok_or(InitStage::GetDhImpl)?;
         let mut e_dh = self.resolver.resolve_dh(&self.params.dh).ok_or(InitStage::GetDhImpl)?;
-        let cipher1 =
-            self.resolver.resolve_cipher(&self.params.cipher).ok_or(InitStage::GetCipherImpl)?;
-        let cipher2 =
-            self.resolver.resolve_cipher(&self.params.cipher).ok_or(InitStage::GetCipherImpl)?;
-        let handshake_cipherstate = CipherState::new(cipher);
-        let cipherstates = CipherStates::new(CipherState::new(cipher1), CipherState::new(cipher2))?;
 
         if matches!(self.s, Some(k) if k.len() != s_dh.priv_len()) {
             return Err(InitStage::ValidateKeyLengths.into());
@@ -273,18 +271,6 @@ impl<'builder> Builder<'builder> {
 
         let re = Toggle::off([0_u8; MAXPUBLEN]);
 
-        let mut psks = [None::<[u8; PSKLEN]>; 10];
-        for (i, psk) in self.psks.iter().enumerate() {
-            if let Some(key) = *psk {
-                if key.len() != PSKLEN {
-                    return Err(InitStage::ValidatePskLengths.into());
-                }
-                let mut k = [0_u8; PSKLEN];
-                k.copy_from_slice(key);
-                psks[i] = Some(k);
-            }
-        }
-
         HandshakeState::new(
             rng,
             handshake_cipherstate,
@@ -296,10 +282,24 @@ impl<'builder> Builder<'builder> {
             re,
             initiator,
             self.params,
-            &psks,
+            &self.psks.map(Option::<&[u8; PSKLEN]>::copied),
             self.plog.unwrap_or(&[]),
             cipherstates,
         )
+    }
+
+    /// Resolve everything that a handshake needs apart from its key pairs.
+    fn resolve_primitives(&self) -> Result<Primitives, Error> {
+        let cipherstate = || {
+            let cipher = self.resolver.resolve_cipher(&self.params.cipher);
+            cipher.map(CipherState::new).ok_or(InitStage::GetCipherImpl)
+        };
+        Ok(Primitives {
+            rng: self.resolver.resolve_rng().ok_or(InitStage::GetRngImpl)?,
+            handshake_cipherstate: cipherstate()?,
+            hash: self.resolver.resolve_hash(&self.params.hash).ok_or(InitStage::GetHashImpl)?,
+            cipherstates: CipherStates::new(cipherstate()?, cipherstate()?)?,
+        })
     }
 
     /// Resolve a key pair object for a protocol that uses the "mlkem" modifier: the KEM alone,
@@ -324,16 +324,8 @@ impl<'builder> Builder<'builder> {
     fn build_mlkem(self, initiator: bool) -> Result<HandshakeState, Error> {
         use crate::mlkem::MlkemKeys;
 
-        let rng = self.resolver.resolve_rng().ok_or(InitStage::GetRngImpl)?;
-        let cipher =
-            self.resolver.resolve_cipher(&self.params.cipher).ok_or(InitStage::GetCipherImpl)?;
-        let hash = self.resolver.resolve_hash(&self.params.hash).ok_or(InitStage::GetHashImpl)?;
-        let cipher1 =
-            self.resolver.resolve_cipher(&self.params.cipher).ok_or(InitStage::GetCipherImpl)?;
-        let cipher2 =
-            self.resolver.resolve_cipher(&self.params.cipher).ok_or(InitStage::GetCipherImpl)?;
-        let handshake_cipherstate = CipherState::new(cipher);
-        let cipherstates = CipherStates::new(CipherState::new(cipher1), CipherState::new(cipher2))?;
+        let Primitives { rng, hash, handshake_cipherstate, cipherstates } =
+            self.resolve_primitives()?;
 
         let mut s_key = self.resolve_kem_key()?;
         let mut e_key = self.resolve_kem_key()?;
@@ -357,11 +349,6 @@ impl<'builder> Builder<'builder> {
             e_key.set(fixed_k)?;
         }
 
-        let mut psks = [None::<[u8; PSKLEN]>; 10];
-        for (i, psk) in self.psks.iter().enumerate() {
-            psks[i] = psk.copied();
-        }
-
         HandshakeState::new_mlkem(
             rng,
             handshake_cipherstate,
@@ -371,7 +358,7 @@ impl<'builder> Builder<'builder> {
             self.rs,
             initiator,
             self.params,
-            &psks,
+            &self.psks.map(Option::<&[u8; PSKLEN]>::copied),
             self.plog.unwrap_or(&[]),
             cipherstates,
         )
