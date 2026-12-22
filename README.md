@@ -39,26 +39,24 @@ the latest Noise Protocol version. All features are implemented with the excepti
 [the `fallback` modifier](https://noiseprotocol.org/noise_rev34.html#the-fallback-modifier)
 (PRs welcome).
 
-### Post-quantum handshakes
+### Post-quantum handshakes (MLKEM)
 
-With the `use-mlkem` feature, Snow also implements the draft
-[`mlkem` modifier](https://github.com/noiseprotocol/noise_update/blob/main/NoiseMLKEM.md), which
-replaces a pattern's Diffie-Hellman agreements with ML-KEM encapsulations:
+There is now a `use-mlkem` feature (off by default) that implements the draft
+[`mlkem`
+modifier](https://github.com/noiseprotocol/noise_update/blob/main/NoiseMLKEM.md).
+
+Some parameter examples:
 
 ```rust
-// ML-KEM-768 alone...
+// ML-KEM-768 alone
 let params = "Noise_NNmlkem_MLKEM768_ChaChaPoly_SHA256".parse()?;
-// ...or combined with X25519, so that both would have to be broken.
-let params = "Noise_X1X1mlkem_MLKEM768+25519_ChaChaPoly_SHA256".parse()?;
+// or combined with P-521, a hybrid scheme.
+let params = "Noise_X1X1mlkem_MLKEM768+P521_ChaChaPoly_SHA256".parse()?;
 ```
 
-The API is the same as for any other protocol. Keys are longer: `Builder::generate_keypair()`
-returns a 64-byte ML-KEM seed as the private key (followed by the DH private key for a hybrid)
-and the matching public key.
-
-The modifier applies to 13 patterns: `N`, `NN`, `NK`, `NX1`, `X1N`, `X1K`, `X1X1`, `KN`,
-`KKnoss`, `KX1`, `IN`, `IKnoss` and `IX1`, each with any `psk` modifiers before it (for example
-`NKpsk2+mlkem`). The draft is not final, so expect this to change with it.
+The modifier applies to 13 patterns: `N`, `NN`, `NK`, `NX1`, `X1N`, `X1K`,
+`X1X1`, `KN`, `KKnoss`, `KX1`, `IN`, `IKnoss` and `IX1`, each with any `psk`
+modifiers before it (for example `NKpsk2+mlkem`).
 
 ## Crypto
 

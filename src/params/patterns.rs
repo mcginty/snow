@@ -298,7 +298,17 @@ pub(crate) struct HandshakeTokens {
 
 use self::{DhToken::*, HandshakePattern::*, Token::*};
 
-type Patterns = (PremessagePatterns, PremessagePatterns, MessagePatterns);
+struct Patterns(PremessagePatterns, PremessagePatterns, MessagePatterns);
+impl From<(PremessagePatterns, PremessagePatterns, MessagePatterns)> for Patterns {
+    fn from(value: (PremessagePatterns, PremessagePatterns, MessagePatterns)) -> Self {
+        Patterns(value.0, value.1, value.2)
+    }
+}
+impl Patterns {
+    fn has_ss(&self) -> bool {
+        self.2.iter().any(|msg| msg.contains(&Dh(Ss)))
+    }
+}
 
 impl<'a> TryFrom<&'a HandshakeChoice> for HandshakeTokens {
     type Error = Error;
@@ -500,7 +510,7 @@ impl<'a> TryFrom<&'a HandshakeChoice> for HandshakeTokens {
                 static_slice![Token: ],
                 message_vec![&[E, S], &[E, Dh(Ee), S], &[Dh(Se), Dh(Es)]],
             ),
-        };
+        }.into();
 
         // A psk modifier after "mlkem" is not allowed. The rule "adds an r after any psk" only
         // works if the psk tokens are already present when "mlkem" is applied: "NNmlkem+psk0"
@@ -555,8 +565,7 @@ fn apply_psk_modifier(patterns: &mut Patterns, n: u8) -> Result<(), Error> {
 /// are those two. `Knoss` and `Xnoss` are rejected.
 #[cfg(feature = "mlkem")]
 fn apply_noss_modifier(handshake: &HandshakeChoice, patterns: &mut Patterns) -> Result<(), Error> {
-    let has_ss = patterns.2.iter().any(|msg| msg.contains(&Dh(Ss)));
-    if handshake.pattern.is_oneway() || !has_ss {
+    if handshake.pattern.is_oneway() || !patterns.has_ss() {
         return Err(PatternProblem::NossUnsupportedPattern.into());
     }
     for msg in &mut patterns.2 {
@@ -568,18 +577,15 @@ fn apply_noss_modifier(handshake: &HandshakeChoice, patterns: &mut Patterns) -> 
 /// The "mlkem" modifier, following the rules of `NoiseMLKEM.md` in the order it lists them.
 #[cfg(feature = "mlkem")]
 fn apply_mlkem_modifier(patterns: &mut Patterns) -> Result<(), Error> {
-    let msgs = &mut patterns.2;
-
-    // "Disallows any patterns with ss".
-    if msgs.iter().any(|msg| msg.contains(&Dh(Ss))) {
+    if patterns.has_ss() {
         return Err(PatternProblem::MlkemUnsupportedPattern.into());
     }
-
     // "Disallows any patterns where an initiator message has se or a responder message has es".
     //
     // A KEM ciphertext can only be sent by the party that does not own the key. `ee` is checked
     // too: every Noise pattern has it in a responder message, so the draft does not mention it,
     // but an initiator `ee` would have nothing to encapsulate to.
+    let msgs = &mut patterns.2;
     for (i, msg) in msgs.iter().enumerate() {
         let from_initiator = i % 2 == 0;
         let disallowed = |token: &Token| match *token {
