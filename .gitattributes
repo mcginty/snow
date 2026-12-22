@@ -2,4 +2,3 @@
 # convert their line endings.
 tests/vectors/flynn-noise/** -text
 tests/vectors/snow-mlkem.json -text
-tests/vectors/snow-mlkem-hybrid.json -text
