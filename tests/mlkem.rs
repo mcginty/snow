@@ -1,4 +1,11 @@
-#![cfg(all(feature = "std", feature = "use-mlkem", feature = "default-resolver-crypto"))]
+#![cfg(all(
+    feature = "std",
+    feature = "use-mlkem",
+    feature = "use-aes-gcm",
+    feature = "use-chacha20poly1305",
+    feature = "use-sha2",
+    feature = "use-getrandom"
+))]
 #![allow(clippy::std_instead_of_core)]
 #![allow(clippy::shadow_reuse, clippy::shadow_unrelated, clippy::missing_assert_message)]
 //! End-to-end tests of the "mlkem" modifier (see `NoiseMLKEM.md`).
@@ -30,7 +37,9 @@ const PATTERNS: &[(&str, usize)] = &[
 const KEMS: &[&str] = &[
     "MLKEM768",
     "MLKEM1024",
+    #[cfg(feature = "use-curve25519")]
     "MLKEM768+25519",
+    #[cfg(feature = "use-curve25519")]
     "MLKEM1024+25519",
     // Not in the draft, but any DH function can be half of a hybrid.
     #[cfg(feature = "p256")]
@@ -142,6 +151,7 @@ fn every_pattern_completes_with_every_kem() {
     assert_eq!(count, (13 + 47) * KEMS.len());
 }
 
+#[cfg(feature = "use-curve25519")]
 #[test]
 fn message_sizes_match_the_token_sizes() {
     // ML-KEM-1024 with X25519: public key and ciphertext are both 1568 + 32 bytes.
@@ -198,7 +208,9 @@ fn key_lengths() {
     for (kem, public, private) in [
         ("MLKEM768", 1184, 64),
         ("MLKEM1024", 1568, 64),
+        #[cfg(feature = "use-curve25519")]
         ("MLKEM768+25519", 1184 + 32, 64 + 32),
+        #[cfg(feature = "use-curve25519")]
         ("MLKEM1024+25519", 1568 + 32, 64 + 32),
         #[cfg(feature = "p256")]
         ("MLKEM1024+P256", 1568 + 65, 64 + 32),
@@ -233,6 +245,7 @@ fn a_private_key_gives_back_its_public_key() {
     }
 }
 
+#[cfg(feature = "use-curve25519")]
 #[test]
 fn remote_static_keys_are_reported() {
     let params: NoiseParams = "Noise_X1X1mlkem_MLKEM768+25519_ChaChaPoly_SHA256".parse().unwrap();
@@ -435,6 +448,7 @@ fn an_invalid_static_key_in_a_message_is_rejected() {
     assert!(init.get_remote_static().is_none());
 }
 
+#[cfg(feature = "use-curve25519")]
 #[test]
 fn low_order_dh_points_are_rejected_in_a_hybrid() {
     // The all-zero X25519 public key forces an all-zero DH output.
@@ -534,6 +548,7 @@ fn a_missing_psk_is_reported() {
     );
 }
 
+#[cfg(feature = "use-curve25519")]
 #[test]
 fn plain_noise_is_unchanged_by_the_feature() {
     // The classic path shares its buffers with the "mlkem" one, which enlarges them.
@@ -543,4 +558,16 @@ fn plain_noise_is_unchanged_by_the_feature() {
     // With a PSK, `e` is mixed into the key, so even the first payload is encrypted.
     assert_eq!(sizes, [32 + (9 + TAG), 32 + (32 + TAG) + (9 + TAG), (32 + TAG) + (9 + TAG)]);
     assert_eq!(init.get_remote_static().unwrap().len(), 32);
+}
+
+/// ML-KEM is enough on its own, and a DH function that was left out is reported.
+#[cfg(not(any(feature = "use-curve25519", feature = "ring-resolver")))]
+#[test]
+fn a_missing_dh_function_is_reported() {
+    for name in
+        ["Noise_NN_25519_ChaChaPoly_SHA256", "Noise_NNmlkem_MLKEM768+25519_ChaChaPoly_SHA256"]
+    {
+        let error = Builder::new(name.parse().unwrap()).build_initiator().unwrap_err();
+        assert_eq!(error, Error::Init(InitStage::GetDhImpl), "{name}");
+    }
 }

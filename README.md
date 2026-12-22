@@ -165,6 +165,20 @@ features = [
 ]
 ```
 
+**ML-KEM + ChaChaPoly + SHA-2** without any Diffie-Hellman function, for protocols such as
+`Noise_NNmlkem_MLKEM768_ChaChaPoly_SHA256`.
+
+```toml
+default-features = false
+features = [
+    "use-mlkem",
+    "use-chacha20poly1305",
+    "use-sha2",
+    "use-getrandom",
+    "std",
+]
+```
+
 ### `getrandom` support
 
 Most crypto implementations supported by `default-resolver` will require

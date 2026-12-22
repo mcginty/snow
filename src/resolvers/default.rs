@@ -80,17 +80,16 @@ impl CryptoResolver for DefaultResolver {
         }
     }
 
+    #[allow(unreachable_patterns)]
     fn resolve_dh(&self, choice: &DHChoice) -> Option<Box<dyn Dh>> {
         match *choice {
             #[cfg(feature = "use-curve25519")]
             DHChoice::Curve25519 => Some(Box::<Dh25519>::default()),
-            DHChoice::Curve448 => None,
             #[cfg(feature = "p256")]
             DHChoice::P256 => Some(Box::<P256>::default()),
             #[cfg(feature = "p521")]
             DHChoice::P521 => Some(Box::<P521>::default()),
-            #[cfg(feature = "mlkem")]
-            DHChoice::NoDh => None,
+            _ => None,
         }
     }
 

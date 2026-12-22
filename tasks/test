@@ -17,5 +17,10 @@ nextest --no-default-features --features "mlkem"
 nextest --no-default-features --features "default-resolver use-curve25519 use-blake2 use-chacha20poly1305"
 # Custom set of crypto with std
 nextest --no-default-features --features "default-resolver use-curve25519 use-sha2 use-chacha20poly1305"
+# ML-KEM and P-521 without Curve25519, alone and together
+NO_CURVE25519="std use-aes-gcm use-chacha20poly1305 use-sha2 use-getrandom"
+nextest --no-default-features --features "$NO_CURVE25519 use-mlkem"
+nextest --no-default-features --features "$NO_CURVE25519 use-p521"
+nextest --no-default-features --features "$NO_CURVE25519 use-mlkem use-p521"
 nextest --features "ring-resolver $COMMON_FEATURES"
 nextest --features "ring-accelerated $COMMON_FEATURES"

@@ -143,7 +143,13 @@ extern crate alloc;
 // Make sure the user is running a supported configuration.
 #[cfg(feature = "default-resolver")]
 #[cfg(any(
-    not(any(feature = "use-curve25519")),
+    // An "mlkem" protocol needs no DH function.
+    not(any(
+        feature = "use-curve25519",
+        feature = "use-p256",
+        feature = "use-p521",
+        feature = "use-mlkem"
+    )),
     not(any(
         feature = "use-aes-gcm",
         feature = "use-chacha20poly1305",
@@ -162,7 +168,7 @@ extern crate alloc;
 ))]
 compile_error!(
     "Valid selection of crypto primitived must be enabled when using feature 'default-resolver'.
-    Enable at least one DH feature, one Cipher feature and one Hash feature. Check README.md for details."
+    Enable at least one DH or KEM feature, one Cipher feature and one Hash feature. Check README.md for details."
 );
 
 macro_rules! copy_slices {
