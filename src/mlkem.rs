@@ -18,13 +18,13 @@ use subtle::ConstantTimeEq;
 
 use crate::{
     cipherstate::{CipherState, CipherStates},
-    constants::{MAXKEMCTLEN, MAXKEMSSLEN, MAXMSGLEN, MAXPUBLEN, NONCELEN, PSKLEN, TAGLEN},
+    constants::{MAXKEMCTLEN, MAXKEMSSLEN, MAXMSGLEN, MAXPUBLEN, NONCELEN, PSKLEN},
     error::{Error, InitStage, StateProblem},
     handshakestate::HandshakeState,
     params::{HandshakeTokens, NoiseParams, Token},
     symmetricstate::SymmetricState,
     types::{Dh, Hash, Kem, Random},
-    utils::Toggle,
+    utils::{Toggle, take},
 };
 
 /// A key pair for an "mlkem" handshake: a KEM alone, or a hybrid of a KEM and a DH function that
@@ -351,10 +351,6 @@ impl HandshakeState {
                 },
                 Token::S => {
                     let s = mlkem.s.get().ok_or(StateProblem::MissingKeyMaterial)?;
-                    let tag_len = if self.symmetricstate.has_key() { TAGLEN } else { 0 };
-                    if byte_index + pub_len + tag_len > message.len() {
-                        return Err(Error::Input);
-                    }
                     byte_index += self
                         .symmetricstate
                         .encrypt_and_mix_hash(s.pubkey(), &mut message[byte_index..])?;
@@ -394,10 +390,6 @@ impl HandshakeState {
 
                     if to_static {
                         // `skem`: encrypted once a key exists.
-                        let tag_len = if self.symmetricstate.has_key() { TAGLEN } else { 0 };
-                        if byte_index + ciphertext_len + tag_len > message.len() {
-                            return Err(Error::Input);
-                        }
                         byte_index += self
                             .symmetricstate
                             .encrypt_and_mix_hash(ciphertext, &mut message[byte_index..])?;
@@ -418,8 +410,7 @@ impl HandshakeState {
             }
         }
 
-        let tag_len = if self.symmetricstate.has_key() { TAGLEN } else { 0 };
-        let target_len = byte_index + payload.len() + tag_len;
+        let target_len = byte_index + payload.len() + self.symmetricstate.tag_len();
         if target_len > message.len() || target_len > MAXMSGLEN {
             return Err(Error::Input);
         }
@@ -448,11 +439,7 @@ impl HandshakeState {
         for token in &self.message_patterns[self.pattern_position] {
             match *token {
                 Token::E => {
-                    if ptr.len() < pub_len {
-                        return Err(Error::Input);
-                    }
-                    self.re[..pub_len].copy_from_slice(&ptr[..pub_len]);
-                    ptr = &ptr[pub_len..];
+                    self.re[..pub_len].copy_from_slice(take(&mut ptr, pub_len)?);
                     self.symmetricstate.mix_hash(&self.re[..pub_len]);
                     // "Invalid public keys must abort the handshake": the key is checked as soon
                     // as it arrives, and not only when it is first encapsulated to.
@@ -460,13 +447,8 @@ impl HandshakeState {
                     self.re.enable();
                 },
                 Token::S => {
-                    let read_len = pub_len + if self.symmetricstate.has_key() { TAGLEN } else { 0 };
-                    if ptr.len() < read_len {
-                        return Err(Error::Input);
-                    }
-                    self.symmetricstate
-                        .decrypt_and_mix_hash(&ptr[..read_len], &mut self.rs[..pub_len])?;
-                    ptr = &ptr[read_len..];
+                    let data = take(&mut ptr, pub_len + self.symmetricstate.tag_len())?;
+                    self.symmetricstate.decrypt_and_mix_hash(data, &mut self.rs[..pub_len])?;
                     mlkem.e.validate_pubkey(&self.rs[..pub_len])?;
                     self.rs.enable();
                 },
@@ -475,21 +457,13 @@ impl HandshakeState {
                     None => return Err(StateProblem::MissingPsk.into()),
                 },
                 Token::R => {
-                    if ptr.len() < NONCELEN {
-                        return Err(Error::Input);
-                    }
-                    let nonce = &ptr[..NONCELEN];
-                    ptr = &ptr[NONCELEN..];
+                    let nonce = take(&mut ptr, NONCELEN)?;
                     self.symmetricstate.mix_hash(nonce);
                     self.symmetricstate.mix_key(nonce);
                 },
                 Token::Ekem => {
                     let e = mlkem.e.get().ok_or(StateProblem::MissingKeyMaterial)?;
-                    if ptr.len() < ciphertext_len {
-                        return Err(Error::Input);
-                    }
-                    let ciphertext = &ptr[..ciphertext_len];
-                    ptr = &ptr[ciphertext_len..];
+                    let ciphertext = take(&mut ptr, ciphertext_len)?;
                     self.symmetricstate.mix_hash(ciphertext);
 
                     let mut secret_buf = [0_u8; MAXKEMSSLEN];
@@ -499,15 +473,10 @@ impl HandshakeState {
                 },
                 Token::Skem => {
                     let s = mlkem.s.get().ok_or(StateProblem::MissingKeyMaterial)?;
-                    let read_len =
-                        ciphertext_len + if self.symmetricstate.has_key() { TAGLEN } else { 0 };
-                    if ptr.len() < read_len {
-                        return Err(Error::Input);
-                    }
+                    let data = take(&mut ptr, ciphertext_len + self.symmetricstate.tag_len())?;
                     let mut ciphertext_buf = [0_u8; MAXKEMCTLEN];
                     let ciphertext = &mut ciphertext_buf[..ciphertext_len];
-                    self.symmetricstate.decrypt_and_mix_hash(&ptr[..read_len], ciphertext)?;
-                    ptr = &ptr[read_len..];
+                    self.symmetricstate.decrypt_and_mix_hash(data, ciphertext)?;
 
                     let mut secret_buf = [0_u8; MAXKEMSSLEN];
                     let secret = &mut secret_buf[..secret_len];
@@ -523,7 +492,6 @@ impl HandshakeState {
         if last {
             self.symmetricstate.split(&mut self.cipherstates.0, &mut self.cipherstates.1);
         }
-        let payload_len = ptr.len() - if self.symmetricstate.has_key() { TAGLEN } else { 0 };
-        Ok(payload_len)
+        Ok(ptr.len() - self.symmetricstate.tag_len())
     }
 }

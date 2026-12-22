@@ -113,6 +113,12 @@ impl SymmetricState {
         self.inner.has_key
     }
 
+    /// Length of the tag that `encrypt_and_mix_hash` adds: 0 until a key exists.
+    #[cfg(feature = "mlkem")]
+    pub fn tag_len(&self) -> usize {
+        if self.has_key() { crate::constants::TAGLEN } else { 0 }
+    }
+
     /// Encrypt a message and mixes in the hash of the output
     pub fn encrypt_and_mix_hash(
         &mut self,

@@ -1,5 +1,8 @@
 use core::ops::{Deref, DerefMut};
 
+#[cfg(feature = "mlkem")]
+use crate::error::Error;
+
 /// Toggle is similar to Option, except that even in the Off/"None" case, there is still
 /// an owned allocated inner object. This is useful for holding onto pre-allocated objects
 /// that can be toggled as enabled.
@@ -43,4 +46,12 @@ impl<T> DerefMut for Toggle<T> {
     fn deref_mut(&mut self) -> &mut T {
         &mut self.inner
     }
+}
+
+/// Split the next `len` bytes off the front of `input`.
+#[cfg(feature = "mlkem")]
+pub fn take<'a>(input: &mut &'a [u8], len: usize) -> Result<&'a [u8], Error> {
+    let (head, tail) = input.split_at_checked(len).ok_or(Error::Input)?;
+    *input = tail;
+    Ok(head)
 }
