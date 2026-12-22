@@ -70,7 +70,9 @@ pub trait Kem: Send + Sync {
     /// seed `d || z` that the key pair is derived from.
     fn priv_len(&self) -> usize;
 
-    /// The length in bytes of a ciphertext for this primitive
+    /// The length in bytes of a KEM ciphertext: the output of `encapsulate`, which carries a
+    /// shared secret to the holder of the private key. It is fixed for each primitive, as a KEM
+    /// encrypts no message of the caller's.
     fn ciphertext_len(&self) -> usize;
 
     /// The length in bytes of a shared secret for this primitive
