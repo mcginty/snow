@@ -1,7 +1,10 @@
 use core::fmt::Debug;
 
+// Only `Builder::new` needs `Box`, and it needs a default resolver.
+#[cfg(all(not(feature = "std"), feature = "default-resolver"))]
+use alloc::boxed::Box;
 #[cfg(not(feature = "std"))]
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::{vec, vec::Vec};
 
 use crate::{
     cipherstate::{CipherState, CipherStates},
