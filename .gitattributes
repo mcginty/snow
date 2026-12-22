@@ -1,0 +1,5 @@
+# Verbatim copies of another project's files, and files compared byte for byte by the tests. Never
+# convert their line endings.
+tests/vectors/flynn-noise/** -text
+tests/vectors/snow-mlkem.json -text
+tests/vectors/snow-mlkem-hybrid.json -text
