@@ -42,6 +42,8 @@ pub trait Dh: Send + Sync {
 
     /// Calculate a Diffie-Hellman exchange.
     ///
+    /// `pubkey` is `pub_len()` bytes long and `out` is `dh_len()` bytes long.
+    ///
     /// # Errors
     /// Returns `Error::Dh` in the event that the Diffie-Hellman failed.
     fn dh(&self, pubkey: &[u8], out: &mut [u8]) -> Result<(), Error>;

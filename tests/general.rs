@@ -1353,3 +1353,79 @@ fn test_builder_rejects_bad_key_lengths_unused_by_pattern() -> TestResult {
     }
     Ok(())
 }
+
+/// X25519, but strict about slice lengths, as a custom resolver's implementation may be.
+struct ExactLengthDh(Box<dyn snow::types::Dh>);
+
+impl snow::types::Dh for ExactLengthDh {
+    fn name(&self) -> &'static str {
+        self.0.name()
+    }
+
+    fn pub_len(&self) -> usize {
+        self.0.pub_len()
+    }
+
+    fn priv_len(&self) -> usize {
+        self.0.priv_len()
+    }
+
+    fn set(&mut self, privkey: &[u8]) {
+        self.0.set(privkey);
+    }
+
+    fn generate(&mut self, rng: &mut dyn snow::types::Random) -> Result<(), Error> {
+        self.0.generate(rng)
+    }
+
+    fn pubkey(&self) -> &[u8] {
+        self.0.pubkey()
+    }
+
+    fn privkey(&self) -> &[u8] {
+        self.0.privkey()
+    }
+
+    fn dh(&self, pubkey: &[u8], out: &mut [u8]) -> Result<(), Error> {
+        assert_eq!((pubkey.len(), out.len()), (self.pub_len(), self.dh_len()));
+        self.0.dh(pubkey, out)
+    }
+}
+
+struct ExactLengthDhResolver;
+
+impl snow::resolvers::CryptoResolver for ExactLengthDhResolver {
+    fn resolve_rng(&self) -> Option<Box<dyn snow::types::Random>> {
+        snow::resolvers::DefaultResolver.resolve_rng()
+    }
+
+    fn resolve_dh(&self, choice: &DHChoice) -> Option<Box<dyn snow::types::Dh>> {
+        let dh = snow::resolvers::DefaultResolver.resolve_dh(choice)?;
+        Some(Box::new(ExactLengthDh(dh)))
+    }
+
+    fn resolve_hash(&self, choice: &HashChoice) -> Option<Box<dyn snow::types::Hash>> {
+        snow::resolvers::DefaultResolver.resolve_hash(choice)
+    }
+
+    fn resolve_cipher(&self, choice: &CipherChoice) -> Option<Box<dyn snow::types::Cipher>> {
+        snow::resolvers::DefaultResolver.resolve_cipher(choice)
+    }
+}
+
+#[test]
+fn test_dh_slices_have_exact_lengths() -> TestResult {
+    // The buffers behind these slices are sized for the largest enabled primitive.
+    let params: NoiseParams = "Noise_NN_25519_ChaChaPoly_BLAKE2s".parse()?;
+    let builder = || Builder::with_resolver(params.clone(), Box::new(ExactLengthDhResolver));
+    let mut h_i = builder().build_initiator()?;
+    let mut h_r = builder().build_responder()?;
+
+    let (mut buf, mut out) = ([0_u8; 1024], [0_u8; 1024]);
+    let len = h_i.write_message(&[], &mut buf)?;
+    h_r.read_message(&buf[..len], &mut out)?;
+    let len = h_r.write_message(&[], &mut buf)?;
+    h_i.read_message(&buf[..len], &mut out)?;
+    assert!(h_i.is_handshake_finished() && h_r.is_handshake_finished());
+    Ok(())
+}
