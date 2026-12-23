@@ -1,9 +1,15 @@
 pub const PSKLEN: usize = 32;
 pub const CIPHERKEYLEN: usize = 32;
+/// The length in bytes of the authentication tag appended to every encrypted payload.
+///
+/// The largest payload that fits in a single transport message is therefore
+/// `MAXMSGLEN - TAGLEN` bytes.
 pub const TAGLEN: usize = 16;
 
 pub const MAXHASHLEN: usize = 64;
 pub const MAXBLOCKLEN: usize = 128;
+/// The maximum length in bytes of a Noise message, including any public keys and
+/// authentication tags it carries.
 pub const MAXMSGLEN: usize = 65535;
 
 // P-521 x-coordinate-only public keys (and DH outputs) are 66 bytes long,

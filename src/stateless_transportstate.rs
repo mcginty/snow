@@ -53,7 +53,7 @@ impl StatelessTransportState {
     /// # Errors
     ///
     /// Will result in `Error::Input` if the size of the output exceeds the max
-    /// message length in the Noise Protocol (65535 bytes).
+    /// message length in the Noise Protocol ([`MAXMSGLEN`], 65535 bytes).
     pub fn write_message(
         &self,
         nonce: u64,
@@ -73,7 +73,7 @@ impl StatelessTransportState {
     /// # Errors
     ///
     /// Will result in `Error::Input` if the size of the output exceeds the max
-    /// message length in the Noise Protocol (65535 bytes).
+    /// message length in the Noise Protocol ([`MAXMSGLEN`], 65535 bytes).
     pub fn write_message_with_additional_data(
         &self,
         nonce: u64,
