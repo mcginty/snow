@@ -139,20 +139,10 @@ struct P256 {
 /// (66-byte big-endian), as specified for "P521" by the
 /// [Noise MLKEM extension](https://github.com/noiseprotocol/noise_update/blob/main/NoiseMLKEM.md).
 #[cfg(feature = "p521")]
+#[derive(Default)]
 struct P521 {
-    privkey: [u8; P521_LEN],
-    pubkey: [u8; P521_LEN],
-}
-
-/// Length of a P-521 scalar, field element, x-coordinate public key and DH output.
-#[cfg(feature = "p521")]
-const P521_LEN: usize = 66;
-
-#[cfg(feature = "p521")]
-impl Default for P521 {
-    fn default() -> Self {
-        Self { privkey: [0_u8; P521_LEN], pubkey: [0_u8; P521_LEN] }
-    }
+    privkey: p521::FieldBytes,
+    pubkey: p521::FieldBytes,
 }
 
 /// Wraps `aes-gcm`'s AES256-GCM implementation.
@@ -332,28 +322,27 @@ impl Dh for P256 {
 
 #[cfg(feature = "p521")]
 impl P521 {
+    const LEN: usize = size_of::<p521::FieldBytes>();
+
     fn derive_pubkey(&mut self) {
         use p521::elliptic_curve::point::AffineCoordinates;
 
-        let secret_key = p521::SecretKey::from_bytes(&self.privkey.into()).unwrap();
+        let secret_key = p521::SecretKey::from_bytes(&self.privkey).unwrap();
         let public_key = secret_key.public_key();
-        copy_slices!(public_key.as_affine().x(), self.pubkey);
+        self.pubkey = public_key.as_affine().x();
     }
 
     /// Decode a compact x-coordinate-only public key suitable for ECDH,
     /// as described in the [`noise_update`](https://github.com/noiseprotocol/noise_update)
     /// document and RFC 6090.
     fn decode_pubkey(pubkey: &[u8]) -> Result<p521::PublicKey, Error> {
-        if pubkey.len() != P521_LEN {
-            return Err(Error::Dh);
-        }
-        // The `p521` crate has no x-coordinate-only decoding function, so
-        // we encode the x-coordinate as a SEC1 compressed point specified
-        // with an (arbitrarily) even y-coordinate (SEC1 prefix `0x02`).
-        let mut compressed = [0_u8; 1 + P521_LEN];
-        compressed[0] = 0x02;
-        compressed[1..].copy_from_slice(pubkey);
-        p521::PublicKey::from_sec1_bytes(&compressed).or(Err(Error::Dh))
+        use p521::elliptic_curve::point::DecompactPoint;
+
+        p521::FieldBytes::try_from(pubkey)
+            .ok()
+            .and_then(|field| p521::AffinePoint::decompact(&field).into_option())
+            .and_then(|point| p521::PublicKey::from_affine(point).ok())
+            .ok_or(Error::Dh)
     }
 }
 
@@ -364,19 +353,19 @@ impl Dh for P521 {
     }
 
     fn pub_len(&self) -> usize {
-        P521_LEN // x-coordinate only
+        Self::LEN // x-coordinate only
     }
 
     fn priv_len(&self) -> usize {
-        P521_LEN
+        Self::LEN
     }
 
     fn dh_len(&self) -> usize {
-        P521_LEN
+        Self::LEN
     }
 
     fn set(&mut self, privkey: &[u8]) {
-        let mut bytes = [0_u8; P521_LEN];
+        let mut bytes = p521::FieldBytes::default();
         copy_slices!(privkey, bytes);
         self.privkey = bytes;
         self.derive_pubkey();
@@ -385,11 +374,11 @@ impl Dh for P521 {
     fn generate(&mut self, rng: &mut dyn Random) -> Result<(), Error> {
         // A P-521 scalar is 521 bits, so only the lowest bit of the first byte may be set.
         // Mask the excess bits and reject the (negligibly rare) zero or out-of-range values.
-        let mut bytes = [0_u8; P521_LEN];
+        let mut bytes = p521::FieldBytes::default();
         loop {
             rng.try_fill_bytes(&mut bytes)?;
             bytes[0] &= 0x01;
-            if p521::SecretKey::from_bytes(&bytes.into()).is_ok() {
+            if p521::SecretKey::from_bytes(&bytes).is_ok() {
                 break;
             }
         }
@@ -407,7 +396,7 @@ impl Dh for P521 {
     }
 
     fn dh(&self, pubkey: &[u8], out: &mut [u8]) -> Result<(), Error> {
-        let secret_key = p521::SecretKey::from_bytes(&self.privkey.into()).or(Err(Error::Dh))?;
+        let secret_key = p521::SecretKey::from_bytes(&self.privkey).or(Err(Error::Dh))?;
         let secret_key_scalar = secret_key.to_nonzero_scalar();
         let public_key = Self::decode_pubkey(pubkey)?;
         let dh_output = p521::ecdh::diffie_hellman(secret_key_scalar, public_key.as_affine());
