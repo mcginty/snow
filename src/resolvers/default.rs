@@ -126,17 +126,25 @@ struct Dh25519 {
 }
 
 /// Wraps p256
+///
+/// Public keys use the SEC-1 uncompressed (`0x4`) encoding and DH outputs use the compact
+/// x-coordinate-only representation (32-bytes big endian).
+///
+/// This encoding is matched to common adopted specifications, such as FIDO's
+/// [cross-device exchange protocol](https://fidoalliance.org/specs/hybrid/proximity-exchange-protocol-v1.0-wd-20260717.html).
 #[cfg(feature = "p256")]
 #[derive(Default)]
 struct P256 {
-    privkey: [u8; 32],
+    privkey: p256::FieldBytes,
     pubkey: p256::Sec1Point,
 }
 
 /// Wraps p521.
 ///
 /// Public keys and DH outputs use the RFC 6090 x-coordinate-only representation
-/// (66-byte big-endian), as specified for "P521" by the
+/// (66-bytes big-endian).
+///
+/// This encoding is specified for "P521" by the
 /// [Noise MLKEM extension](https://github.com/noiseprotocol/noise_update/blob/main/NoiseMLKEM.md).
 #[cfg(feature = "p521")]
 #[derive(Default)]
@@ -258,10 +266,11 @@ impl Dh for Dh25519 {
 
 #[cfg(feature = "p256")]
 impl P256 {
+    const DH_LEN: usize = size_of::<p256::FieldBytes>();
     fn derive_pubkey(&mut self) {
         use p256::elliptic_curve::sec1::ToSec1Point;
 
-        let secret_key = p256::SecretKey::from_bytes(&self.privkey.into()).unwrap();
+        let secret_key = p256::SecretKey::from_bytes(&self.privkey).unwrap();
         let public_key = secret_key.public_key();
         let encoded_pub = public_key.to_sec1_point(false);
         self.pubkey = encoded_pub;
@@ -275,27 +284,33 @@ impl Dh for P256 {
     }
 
     fn pub_len(&self) -> usize {
-        65 // Uncompressed SEC-1 encoding
+        size_of::<p256::Sec1Point>()
     }
 
     fn priv_len(&self) -> usize {
-        32 // Scalar
+        Self::DH_LEN
     }
 
     fn dh_len(&self) -> usize {
-        32
+        Self::DH_LEN
     }
 
     fn set(&mut self, privkey: &[u8]) {
-        let mut bytes = [0_u8; 32];
+        let mut bytes = p256::FieldBytes::default();
         copy_slices!(privkey, bytes);
         self.privkey = bytes;
         self.derive_pubkey();
     }
 
     fn generate(&mut self, rng: &mut dyn Random) -> Result<(), Error> {
-        let mut bytes = [0_u8; 32];
-        rng.try_fill_bytes(&mut bytes)?;
+        // No masking is required for P-256, we just check for the rare invalid values.
+        let mut bytes = p256::FieldBytes::default();
+        loop {
+            rng.try_fill_bytes(&mut bytes)?;
+            if p256::SecretKey::from_bytes(&bytes).is_ok() {
+                break;
+            }
+        }
         self.privkey = bytes;
         self.derive_pubkey();
         Ok(())
@@ -310,7 +325,7 @@ impl Dh for P256 {
     }
 
     fn dh(&self, pubkey: &[u8], out: &mut [u8]) -> Result<(), Error> {
-        let secret_key = p256::SecretKey::from_bytes(&self.privkey.into()).or(Err(Error::Dh))?;
+        let secret_key = p256::SecretKey::from_bytes(&self.privkey).or(Err(Error::Dh))?;
         let secret_key_scalar = secret_key.to_nonzero_scalar();
         let public_key: p256::elliptic_curve::PublicKey<p256::NistP256> =
             p256::PublicKey::from_sec1_bytes(pubkey).or(Err(Error::Dh))?;
