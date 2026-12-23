@@ -5,7 +5,7 @@
 #![allow(non_snake_case)]
 
 use hex::FromHex;
-use snow::{Builder, Error};
+use snow::{Builder, Error, MAXMSGLEN, TAGLEN};
 
 use snow::params::*;
 use x25519_dalek as x25519;
@@ -965,6 +965,44 @@ fn test_write_message_allows_max_len_unencrypted_message() -> TestResult {
     assert_eq!(len, 65535);
 
     let len = h_r.read_message(&msg[..len], &mut payload)?;
+    assert_eq!(&payload[..len], &max_payload[..]);
+    Ok(())
+}
+
+#[test]
+fn test_transport_max_payload_len() -> TestResult {
+    let (h_i, h_r) = handshake_pair_until("Noise_NN_25519_ChaChaPoly_SHA256", 2)?;
+    let mut t_i = h_i.into_transport_mode()?;
+    let mut t_r = h_r.into_transport_mode()?;
+    let (mut msg, mut payload) = (vec![0_u8; 70000], vec![0_u8; 70000]);
+
+    let too_long = vec![0_u8; MAXMSGLEN - TAGLEN + 1];
+    assert!(matches!(t_i.write_message(&too_long, &mut msg), Err(Error::Input)));
+
+    let max_payload = vec![0x42_u8; MAXMSGLEN - TAGLEN];
+    let len = t_i.write_message(&max_payload, &mut msg)?;
+    assert_eq!(len, MAXMSGLEN);
+
+    let len = t_r.read_message(&msg[..len], &mut payload)?;
+    assert_eq!(&payload[..len], &max_payload[..]);
+    Ok(())
+}
+
+#[test]
+fn test_stateless_transport_max_payload_len() -> TestResult {
+    let (h_i, h_r) = handshake_pair_until("Noise_NN_25519_ChaChaPoly_SHA256", 2)?;
+    let t_i = h_i.into_stateless_transport_mode()?;
+    let t_r = h_r.into_stateless_transport_mode()?;
+    let (mut msg, mut payload) = (vec![0_u8; 70000], vec![0_u8; 70000]);
+
+    let too_long = vec![0_u8; MAXMSGLEN - TAGLEN + 1];
+    assert!(matches!(t_i.write_message(0, &too_long, &mut msg), Err(Error::Input)));
+
+    let max_payload = vec![0x42_u8; MAXMSGLEN - TAGLEN];
+    let len = t_i.write_message(0, &max_payload, &mut msg)?;
+    assert_eq!(len, MAXMSGLEN);
+
+    let len = t_r.read_message(0, &msg[..len], &mut payload)?;
     assert_eq!(&payload[..len], &max_payload[..]);
     Ok(())
 }
